@@ -79,3 +79,18 @@ def test_no_selection_conflict(settings, client):
     with TestClient(create_app(settings, client=client, run_background=False)) as tc:
         assert tc.get("/api/arrivals").status_code == 409
         assert tc.post("/api/selection/station/next").status_code == 409
+
+
+def test_display_page_and_assets(api):
+    page = api.get("/display")
+    assert page.status_code == 200 and "display.js" in page.text
+    assert api.get("/").url.path == "/display"
+    assert api.get("/static/display.js").status_code == 200
+    assert api.get("/static/fonts/DotGothic16.woff2").status_code == 200
+
+
+def test_input_endpoint(api):
+    assert api.post("/api/input/station-next").status_code == 204
+    assert api.get("/api/selection").json()["favourite_index"] == 1
+    assert api.post("/api/input/page-next").status_code == 204
+    assert api.post("/api/input/explode").status_code == 400

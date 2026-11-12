@@ -10,6 +10,14 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 SUPPORTED_MODES = ("tube", "overground", "elizabeth-line", "dlr", "tram")
+INPUT_ACTIONS = (
+    "page-next",
+    "page-prev",
+    "station-next",
+    "station-prev",
+    "line-next",
+    "line-prev",
+)
 
 
 class StationConfig(BaseModel):
@@ -36,6 +44,21 @@ class Settings(BaseModel):
     port: int = 8000
     state_file: Path | None = Path("state.json")
     stations: list[StationConfig] = Field(default_factory=list)
+    # Physical buttons on a Raspberry Pi: action -> BCM GPIO pin number.
+    buttons: dict[str, int] = Field(default_factory=dict)
+    # Hold a button this long (seconds) to trigger its opposite action,
+    # e.g. hold "station-next" for the previous station. 0 disables.
+    button_hold_time: float = Field(1.0, ge=0)
+
+    @field_validator("buttons")
+    @classmethod
+    def _check_buttons(cls, buttons: dict[str, int]) -> dict[str, int]:
+        unknown = sorted(set(buttons) - set(INPUT_ACTIONS))
+        if unknown:
+            raise ValueError(f"unknown button actions {unknown}; choose from {list(INPUT_ACTIONS)}")
+        if len(set(buttons.values())) != len(buttons):
+            raise ValueError("each button needs its own GPIO pin")
+        return buttons
 
     @field_validator("modes")
     @classmethod

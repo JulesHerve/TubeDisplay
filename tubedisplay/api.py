@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import Settings, load_settings
@@ -30,6 +35,11 @@ from .service import (
 )
 from .tfl_client import TflClient, TflError
 
+log = logging.getLogger(__name__)
+STATIC_DIR = Path(__file__).parent / "static"
+# How often the event stream sends a keep-alive comment.
+EVENT_KEEPALIVE = 15.0
+
 
 def create_app(
     settings: Settings | None = None,
@@ -47,9 +57,21 @@ def create_app(
             await service.start()
         else:
             service.load_state()
+        buttons = []
+        if settings.buttons and run_background:
+            try:
+                from .buttons import start_buttons
+
+                buttons = start_buttons(
+                    service, asyncio.get_running_loop(), settings.buttons, settings.button_hold_time
+                )
+            except Exception as exc:  # no gpiozero / not a Pi: keep serving
+                log.error("buttons disabled: %s", exc)
         try:
             yield
         finally:
+            for button in buttons:
+                button.close()
             await service.stop()
             if client is None:
                 await tfl.aclose()
@@ -79,9 +101,16 @@ def create_app(
 
     Limit = Query(None, ge=1, le=50, description="Max departures (default from config)")
 
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
     @app.get("/", include_in_schema=False)
     async def root() -> RedirectResponse:
-        return RedirectResponse("/docs")
+        return RedirectResponse("/display")
+
+    @app.get("/display", include_in_schema=False)
+    async def display_page() -> FileResponse:
+        """The full-screen display UI (open this in the kiosk browser)."""
+        return FileResponse(STATIC_DIR / "display.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health", tags=["meta"])
     async def health(service: TflService = Depends(svc)) -> dict:
@@ -97,10 +126,39 @@ def create_app(
     async def display(
         limit: int | None = Limit,
         disrupted: bool = Query(False, description="Only include lines that are not Good Service"),
+        span: int = Query(2, ge=0, le=6, description="Stations either side on the line diagram"),
         service: TflService = Depends(svc),
     ) -> DisplayResponse:
-        """Line status + current selection + its departures, in one payload."""
-        return await service.get_display(limit=limit, disrupted_only=disrupted)
+        """Line status + current selection + its departures + line diagrams, in one payload."""
+        return await service.get_display(limit=limit, disrupted_only=disrupted, span=span)
+
+    # -- input from buttons / touch / keyboard ------------------------------
+    @app.post("/api/input/{action}", status_code=204, tags=["display"])
+    async def press(action: str, service: TflService = Depends(svc)) -> None:
+        """Same as pressing a button: page-next/prev, station-next/prev, line-next/prev."""
+        await service.handle_input(action)
+
+    @app.get("/api/events", tags=["display"])
+    async def events(request: Request, service: TflService = Depends(svc)) -> StreamingResponse:
+        """Server-sent events telling open displays to page or refresh."""
+        queue = service.subscribe()
+
+        async def stream():
+            try:
+                yield "retry: 2000\n\n"
+                while not await request.is_disconnected():
+                    try:
+                        event = await asyncio.wait_for(queue.get(), EVENT_KEEPALIVE)
+                    except asyncio.TimeoutError:
+                        yield ": keep-alive\n\n"
+                        continue
+                    yield f"data: {json.dumps(event)}\n\n"
+            finally:
+                service.unsubscribe(queue)
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+        )
 
     # -- line status --------------------------------------------------------
     @app.get("/api/status", response_model=StatusResponse, tags=["status"])

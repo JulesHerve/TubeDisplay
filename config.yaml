@@ -33,3 +33,15 @@ stations:
     label: Stratford
   - name: Canary Wharf
     lines: [jubilee, dlr, elizabeth]
+
+# Physical buttons (Raspberry Pi only). Map an action to the BCM GPIO pin the
+# button is wired to; the other leg of each button goes to any GND pin.
+# Actions: page-next, page-prev, station-next, station-prev, line-next, line-prev
+# Holding a button for button_hold_time seconds does the opposite action.
+# Uncomment to enable (needs gpiozero; see README):
+# buttons:
+#   page-prev: 5       # physical pin 29
+#   page-next: 6       # physical pin 31
+#   station-next: 13   # physical pin 33 (hold = previous station)
+#   line-next: 19      # physical pin 35 (hold = previous line)
+# button_hold_time: 1.0

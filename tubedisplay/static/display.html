@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>TubeDisplay</title>
+  <link rel="preload" href="/static/fonts/DotGothic16.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/display.css">
+</head>
+<body>
+  <main class="screen">
+    <section class="board">
+      <div class="diagram" id="diagram">
+        <div class="track" id="track"></div>
+        <div class="stops" id="stops"></div>
+      </div>
+
+      <article class="card" id="card">
+        <div class="card-body" id="card-body">
+          <div class="tag" id="tag" role="button" title="Change line">NEXT</div>
+          <h1 class="destination" id="destination">LOADING</h1>
+          <div class="countdown">
+            <span class="count" id="count"></span><span class="unit" id="unit"></span>
+          </div>
+          <div class="location" id="location"></div>
+        </div>
+        <nav class="pager">
+          <button class="nav" id="prev" aria-label="Previous train">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="page" id="page"></div>
+          <button class="nav" id="next" aria-label="Next train">
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </nav>
+      </article>
+    </section>
+
+    <footer class="ticker" id="ticker">
+      <div class="ticker-off"></div>
+      <div class="ticker-glow">
+        <div class="ticker-on">
+          <div class="ticker-track" id="ticker-track"></div>
+        </div>
+      </div>
+    </footer>
+  </main>
+  <script src="/static/display.js"></script>
+</body>
+</html>
