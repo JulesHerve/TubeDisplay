@@ -1,0 +1,298 @@
+{
+ "naptanId": "HUBSRA",
+ "stopType": "TransportInterchange",
+ "commonName": "Stratford",
+ "modes": [
+  "bus",
+  "dlr",
+  "elizabeth-line",
+  "international-rail",
+  "national-rail",
+  "overground",
+  "tube"
+ ],
+ "lineModeGroups": [
+  {
+   "modeName": "bus",
+   "lineIdentifier": [
+    "104",
+    "108",
+    "158",
+    "238",
+    "241",
+    "25",
+    "257",
+    "262",
+    "276",
+    "308",
+    "339",
+    "388",
+    "425",
+    "473",
+    "678",
+    "69",
+    "86",
+    "97",
+    "d8",
+    "n205",
+    "n25",
+    "n8",
+    "n86"
+   ]
+  },
+  {
+   "modeName": "national-rail",
+   "lineIdentifier": [
+    "c2c",
+    "greater-anglia"
+   ]
+  },
+  {
+   "modeName": "tube",
+   "lineIdentifier": [
+    "central",
+    "jubilee"
+   ]
+  },
+  {
+   "modeName": "dlr",
+   "lineIdentifier": [
+    "dlr"
+   ]
+  },
+  {
+   "modeName": "elizabeth-line",
+   "lineIdentifier": [
+    "elizabeth"
+   ]
+  },
+  {
+   "modeName": "overground",
+   "lineIdentifier": [
+    "mildmay"
+   ]
+  }
+ ],
+ "lines": [
+  {
+   "id": "104",
+   "name": "104"
+  },
+  {
+   "id": "108",
+   "name": "108"
+  },
+  {
+   "id": "158",
+   "name": "158"
+  },
+  {
+   "id": "238",
+   "name": "238"
+  },
+  {
+   "id": "241",
+   "name": "241"
+  },
+  {
+   "id": "25",
+   "name": "25"
+  },
+  {
+   "id": "257",
+   "name": "257"
+  },
+  {
+   "id": "262",
+   "name": "262"
+  },
+  {
+   "id": "276",
+   "name": "276"
+  },
+  {
+   "id": "308",
+   "name": "308"
+  },
+  {
+   "id": "339",
+   "name": "339"
+  },
+  {
+   "id": "388",
+   "name": "388"
+  },
+  {
+   "id": "425",
+   "name": "425"
+  },
+  {
+   "id": "473",
+   "name": "473"
+  },
+  {
+   "id": "678",
+   "name": "678"
+  },
+  {
+   "id": "69",
+   "name": "69"
+  },
+  {
+   "id": "86",
+   "name": "86"
+  },
+  {
+   "id": "97",
+   "name": "97"
+  },
+  {
+   "id": "c2c",
+   "name": "c2c"
+  },
+  {
+   "id": "central",
+   "name": "Central"
+  },
+  {
+   "id": "d8",
+   "name": "D8"
+  },
+  {
+   "id": "dlr",
+   "name": "DLR"
+  },
+  {
+   "id": "elizabeth",
+   "name": "Elizabeth line"
+  },
+  {
+   "id": "greater-anglia",
+   "name": "Greater Anglia"
+  },
+  {
+   "id": "jubilee",
+   "name": "Jubilee"
+  },
+  {
+   "id": "mildmay",
+   "name": "Mildmay"
+  },
+  {
+   "id": "n205",
+   "name": "N205"
+  },
+  {
+   "id": "n25",
+   "name": "N25"
+  },
+  {
+   "id": "n8",
+   "name": "N8"
+  },
+  {
+   "id": "n86",
+   "name": "N86"
+  }
+ ],
+ "children": [
+  {
+   "naptanId": "910GSTFD",
+   "stopType": "NaptanRailStation",
+   "commonName": "Stratford (London) Rail Station",
+   "modes": [
+    "elizabeth-line",
+    "national-rail",
+    "overground"
+   ],
+   "lineModeGroups": [
+    {
+     "modeName": "national-rail",
+     "lineIdentifier": [
+      "c2c",
+      "greater-anglia"
+     ]
+    },
+    {
+     "modeName": "elizabeth-line",
+     "lineIdentifier": [
+      "elizabeth"
+     ]
+    },
+    {
+     "modeName": "overground",
+     "lineIdentifier": [
+      "mildmay"
+     ]
+    }
+   ],
+   "lines": [
+    {
+     "id": "c2c",
+     "name": "c2c"
+    },
+    {
+     "id": "elizabeth",
+     "name": "Elizabeth line"
+    },
+    {
+     "id": "greater-anglia",
+     "name": "Greater Anglia"
+    },
+    {
+     "id": "mildmay",
+     "name": "Mildmay"
+    }
+   ]
+  },
+  {
+   "naptanId": "940GZZDLSTD",
+   "stopType": "NaptanMetroStation",
+   "commonName": "Stratford DLR Station",
+   "modes": [
+    "dlr"
+   ],
+   "lineModeGroups": [
+    {
+     "modeName": "dlr",
+     "lineIdentifier": [
+      "dlr"
+     ]
+    }
+   ],
+   "lines": [
+    {
+     "id": "dlr",
+     "name": "DLR"
+    }
+   ]
+  },
+  {
+   "naptanId": "940GZZLUSTD",
+   "stopType": "NaptanMetroStation",
+   "commonName": "Stratford Underground Station",
+   "modes": [
+    "tube"
+   ],
+   "lineModeGroups": [
+    {
+     "modeName": "tube",
+     "lineIdentifier": [
+      "central",
+      "jubilee"
+     ]
+    }
+   ],
+   "lines": [
+    {
+     "id": "central",
+     "name": "Central"
+    },
+    {
+     "id": "jubilee",
+     "name": "Jubilee"
+    }
+   ]
+  }
+ ]
+}

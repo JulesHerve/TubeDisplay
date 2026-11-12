@@ -1,0 +1,33 @@
+{
+ "query": "stratford",
+ "total": 3,
+ "matches": [
+  {
+   "id": "HUBSRA",
+   "name": "Stratford",
+   "modes": [
+    "dlr",
+    "international-rail",
+    "bus",
+    "tube",
+    "national-rail",
+    "overground",
+    "elizabeth-line"
+   ]
+  },
+  {
+   "id": "940GZZDLSHS",
+   "name": "Stratford High Street DLR Station",
+   "modes": [
+    "dlr"
+   ]
+  },
+  {
+   "id": "940GZZDLSIT",
+   "name": "Stratford International DLR Station",
+   "modes": [
+    "dlr"
+   ]
+  }
+ ]
+}

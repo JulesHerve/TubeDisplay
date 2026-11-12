@@ -1,0 +1,35 @@
+# TubeDisplay configuration.
+# The TfL API key does NOT go here: put it in .env (see .env.example).
+
+# Which services to track. Valid values: tube, overground, elizabeth-line, dlr, tram
+modes: [tube, overground, elizabeth-line, dlr, tram]
+
+# How often to refresh from TfL, in seconds.
+status_interval: 60
+arrivals_interval: 30
+
+# Default number of departures returned for a station.
+arrivals_limit: 10
+
+# Where the HTTP API listens. Use 0.0.0.0 if the display is a separate device
+# on your network (e.g. an ESP32 or another Pi); 127.0.0.1 keeps it local-only.
+host: 127.0.0.1
+port: 8000
+
+# Remembers the currently selected station/line across restarts.
+state_file: state.json
+
+# Stations you can cycle through on the display. These are placeholders,
+# change them to your own. Each entry needs either:
+#   id:   a TfL stop ID (find one with GET /api/stations/search?q=...)
+#   name: a search term; the first matching station is used
+# Optional:
+#   label: what to call it on the display
+#   lines: only show these lines at this station (e.g. [victoria, northern])
+stations:
+  - name: King's Cross St Pancras
+    label: King's Cross
+  - id: HUBSRA
+    label: Stratford
+  - name: Canary Wharf
+    lines: [jubilee, dlr, elizabeth]
