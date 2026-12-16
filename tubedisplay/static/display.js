@@ -6,6 +6,8 @@
 //               ?poll=5   seconds between refreshes
 //               ?kiosk=1  hide the mouse cursor
 //               ?lite=1   plain ticker (no LED effect) for slow hardware
+//               ?layout=compact|full  force a layout; by default screens
+//                         480px wide or less get the compact layout
 "use strict";
 
 const params = new URLSearchParams(location.search);
@@ -14,9 +16,23 @@ const SPAN = params.get("span") ?? "2";
 const POLL_MS = Math.max(2, +params.get("poll") || 5) * 1000;
 const IDLE_RESET_MS = 30000; // go back to the first train after this long
 const TICKER_SPEED = 9; // ticker speed in --u per second
+const COMPACT_TICKER_SPEED = 12;
+const COMPACT_FETCH = 6; // departures to fetch for the compact list
+const LAYOUT = params.get("layout"); // "compact", "full" or null for automatic
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
 if (params.get("lite") === "1") document.body.classList.add("lite");
+
+function wantsCompact() {
+  return LAYOUT ? LAYOUT === "compact" : window.innerWidth <= 480;
+}
+let compact = wantsCompact();
+document.body.classList.toggle("compact", compact);
+
+// Size of --u in pixels (must match the CSS definitions).
+function unitPx() {
+  return Math.min(window.innerWidth / 100, window.innerHeight / (compact ? 75 : 62.5));
+}
 
 const $ = (id) => document.getElementById(id);
 let data = null;
@@ -96,6 +112,11 @@ function render(animate = false) {
   root.setProperty("--bg", mix(colour, "#ffffff", 0.07));
   root.setProperty("--accent", onColour === "#FFFFFF" ? "#ffe14d" : mix(colour, "#000000", 0.35));
 
+  if (compact) {
+    renderCompact(arrivals, arrival, animate);
+    renderTicker();
+    return;
+  }
   renderDiagram(diagram, selection);
   renderCard(arrival, arrivals.length, animate);
   renderTicker();
@@ -191,6 +212,57 @@ function renderCard(arrival, count, animate) {
   }
 }
 
+function renderCompact(arrivals, arrival, animate) {
+  const selection = data.selection;
+  $("c-station").textContent = selection.station ? selection.station.name : "NO STATION";
+  const filter = $("c-filter");
+  const multiLine = selection.station && selection.station.lines.length > 1;
+  filter.textContent = selection.line ? selection.line.name : multiLine ? "ALL" : "";
+  filter.classList.toggle("on", Boolean(selection.line));
+
+  const dest = $("c-dest");
+  const count = $("c-count");
+  if (arrival) {
+    $("c-tag").textContent = `${page === 0 ? "NEXT" : "THEN"} · ${lineLabel(arrival)}`;
+    dest.textContent = arrival.destination;
+    count.textContent = arrival.due ? "DUE" : String(arrival.minutes);
+    count.classList.toggle("word", arrival.due);
+    $("c-unit").textContent = arrival.due ? "" : "MIN";
+    const location = cleanLocation(arrival.current_location) || arrival.platform || "";
+    $("c-loc").textContent = data.arrivals.stale ? "DATA DELAYED" : location;
+  } else {
+    $("c-tag").textContent = selection.line ? `${selection.line.name} only` : "NO TRAINS";
+    dest.textContent = data.arrivals_error ? "UNAVAILABLE" : "NO DEPARTURES";
+    count.textContent = "";
+    $("c-unit").textContent = "";
+    $("c-loc").textContent = data.arrivals_error || "";
+  }
+  // Big destination unless it needs more than two lines.
+  dest.classList.remove("small");
+  dest.style.maxHeight = "none";
+  const tooTall = dest.scrollHeight > parseFloat(getComputedStyle(dest).fontSize) * 2.5;
+  dest.style.maxHeight = "";
+  dest.classList.toggle("small", tooTall);
+
+  const list = $("c-list");
+  list.replaceChildren();
+  arrivals.forEach((a, index) => {
+    if (index === page) return;
+    const row = el("li");
+    row.style.setProperty("--row", a.colour);
+    row.append(el("span", "c-time", when(a)), el("span", "c-row-dest", a.destination));
+    row.onclick = () => { page = index; lastInteraction = Date.now(); render(true); };
+    list.appendChild(row);
+  });
+
+  if (animate) {
+    const card = $("c-next");
+    card.classList.remove("flip");
+    void card.offsetWidth;
+    card.classList.add("flip");
+  }
+}
+
 function tickerMessage() {
   if (offline) return "CONNECTION LOST · RETRYING";
   const status = data?.status;
@@ -211,19 +283,21 @@ function renderTicker() {
   tickerText = text;
   const track = $("ticker-track");
   track.replaceChildren(el("span", null, text), el("span", null, text));
-  const unit = parseFloat(getComputedStyle(track).fontSize) / 4.6; // px per --u
+  const speed = unitPx() * (compact ? COMPACT_TICKER_SPEED : TICKER_SPEED); // px per second
   const distance = track.firstChild.getBoundingClientRect().width;
   track.style.setProperty("--shift", `-${distance}px`);
   track.style.animation = "none";
   void track.offsetWidth;
-  track.style.animation = `scroll ${distance / (unit * TICKER_SPEED)}s linear infinite`;
+  track.style.animation = `scroll ${distance / speed}s linear infinite`;
 }
 
 // ------------------------------------------------------------------ network
 
 async function load() {
   try {
-    const r = await fetch(`/api/display?limit=${CARDS}&disrupted=true&span=${SPAN}`, { cache: "no-store" });
+    const limit = compact ? Math.max(CARDS, COMPACT_FETCH) : CARDS;
+    const span = compact ? 0 : SPAN; // no line diagram in the compact layout
+    const r = await fetch(`/api/display?limit=${limit}&disrupted=true&span=${span}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     data = await r.json();
     offline = false;
@@ -249,6 +323,9 @@ function listen() {
 $("prev").onclick = () => step(-1);
 $("next").onclick = () => step(1);
 $("tag").onclick = () => press("line-next");
+$("c-station").onclick = () => press("station-next");
+$("c-filter").onclick = () => press("line-next");
+$("c-next").onclick = () => step(1);
 
 let touchX = null;
 $("card").addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
@@ -274,6 +351,16 @@ document.addEventListener("keydown", (e) => {
   if (map[e.key]) { e.preventDefault(); map[e.key](); }
 });
 
-window.addEventListener("resize", () => { tickerText = ""; render(); });
+window.addEventListener("resize", () => {
+  tickerText = "";
+  const nowCompact = wantsCompact();
+  if (nowCompact !== compact) {
+    compact = nowCompact;
+    document.body.classList.toggle("compact", compact);
+    load(); // the layouts fetch different amounts of data
+  } else {
+    render();
+  }
+});
 
 document.fonts.ready.then(() => { load(); listen(); setInterval(load, POLL_MS); });

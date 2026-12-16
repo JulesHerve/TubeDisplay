@@ -101,3 +101,27 @@ A 3- or 4-key programmable USB keypad (~£10–20) acts as a keyboard. Program t
 to **←, →, ↓ and Enter** and plug it into the Pi. The UI already responds to those
 keys. Stick it to the bezel with VHB tape. This also works if you use a mini PC
 instead of a Pi.
+
+## Small screen: 3.2" Pi LCD
+
+For a small, cheap build, the **Waveshare 3.2inch RPi LCD (B)** (320×240, resistive
+touch) plugs straight onto the GPIO header of a Pi 3B, 4 or 5. The display switches to
+its compact layout automatically at this size.
+
+> Don't confuse it with the **3.2inch 320x240 Touch LCD (D)**: that one is a parallel-bus
+> module for microcontrollers and isn't practical to use with a Pi.
+
+Things to know:
+
+- **Setup is manual on current Raspberry Pi OS.** Waveshare's one-step `LCD32-show`
+  script is for older releases; follow their
+  [manual configuration guide](https://www.waveshare.com/wiki/3.2inch_RPi_LCD_(B)_Manual_Configuration)
+  (a device-tree overlay plus `fbcp`, which copies the HDMI picture onto the small screen).
+  Set the desktop resolution to 320×240 as the guide describes, so the picture isn't
+  scaled down.
+- **Then set up TubeDisplay as normal** (README, "Running on a Raspberry Pi"). The kiosk
+  launcher opens `/display`, which picks the compact layout by itself.
+- **The screen covers the GPIO header**, so use the touchscreen rather than GPIO buttons.
+  Resistive touch needs a firm press; a fingernail works well.
+- **Pi 3B:** it has 1GB of memory, which is enough for this, but the browser starts slowly.
+  The compact layout already uses the plain ticker, which is easier on slower Pis.

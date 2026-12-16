@@ -84,6 +84,7 @@ def test_no_selection_conflict(settings, client):
 def test_display_page_and_assets(api):
     page = api.get("/display")
     assert page.status_code == 200 and "display.js" in page.text
+    assert 'id="compact"' in page.text  # small-screen layout ships in the same page
     assert api.get("/").url.path == "/display"
     assert api.get("/static/display.js").status_code == 200
     assert api.get("/static/fonts/DotGothic16.woff2").status_code == 200

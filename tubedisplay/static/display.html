@@ -36,6 +36,26 @@
       </article>
     </section>
 
+    <!-- Small screens (≤ 480px wide, e.g. a 3.2" 320×240 Pi LCD) use this instead. -->
+    <section class="compact-view" id="compact">
+      <header class="c-head">
+        <div class="c-station" id="c-station" role="button" title="Next station"></div>
+        <div class="c-filter" id="c-filter" role="button" title="Change line"></div>
+      </header>
+      <article class="c-next" id="c-next">
+        <div class="c-info">
+          <div class="c-tag" id="c-tag"></div>
+          <div class="c-dest" id="c-dest"></div>
+          <div class="c-loc" id="c-loc"></div>
+        </div>
+        <div class="c-when">
+          <span class="c-count" id="c-count"></span>
+          <span class="c-unit" id="c-unit"></span>
+        </div>
+      </article>
+      <ol class="c-list" id="c-list"></ol>
+    </section>
+
     <footer class="ticker" id="ticker">
       <div class="ticker-off"></div>
       <div class="ticker-glow">
