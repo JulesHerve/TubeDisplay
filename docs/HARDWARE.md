@@ -119,9 +119,9 @@ Things to know:
   (a device-tree overlay plus `fbcp`, which copies the HDMI picture onto the small screen).
   Set the desktop resolution to 320×240 as the guide describes, so the picture isn't
   scaled down.
-- **Then set up TubeDisplay as normal** (README, "Running on a Raspberry Pi"). The kiosk
-  launcher opens `/display`, which picks the compact layout by itself.
-- **The screen covers the GPIO header**, so use the touchscreen rather than GPIO buttons.
-  Resistive touch needs a firm press; a fingernail works well.
+- **Full step-by-step guide:** [PI-3B-SMALL-SCREEN.md](PI-3B-SMALL-SCREEN.md), from
+  attaching the screen to a working display. The display picks its compact layout by itself.
+- **Controls:** use the touchscreen, or the screen's three side keys, which TubeDisplay
+  can use (see the guide). Resistive touch needs a firm press; a fingernail works well.
 - **Pi 3B:** it has 1GB of memory, which is enough for this, but the browser starts slowly.
   The compact layout already uses the plain ticker, which is easier on slower Pis.

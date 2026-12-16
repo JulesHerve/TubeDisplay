@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Opens the TubeDisplay UI full screen once the backend is up.
-# Start it from the desktop's autostart (see README, "Running on a Raspberry Pi").
+# Started at boot by the setup that deploy/install-pi.sh creates.
+# Extra arguments are passed on to Chromium.
 set -u
 
 URL="${TUBEDISPLAY_URL:-http://127.0.0.1:8000}"
@@ -27,4 +28,5 @@ exec "$BROWSER" \
   --overscroll-history-navigation=0 \
   --password-store=basic \
   --incognito \
+  "$@" \
   "$URL$PAGE"

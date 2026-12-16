@@ -124,6 +124,10 @@ countdown, so they stay correct even if the device's clock is wrong.
 
 ## Running on a Raspberry Pi
 
+Using the small 3.2" screen on a Pi 3B? Follow
+[docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md) instead: it covers attaching the screen,
+its driver, and `deploy/install-pi.sh`, which does steps 2–4 below in one go.
+
 1. Flash **Raspberry Pi OS (64-bit, with desktop)** with Raspberry Pi Imager, then
    set it to log in to the desktop automatically (`sudo raspi-config` → System
    Options → Boot / Auto Login → Desktop Autologin). Turn off screen blanking

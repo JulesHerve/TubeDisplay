@@ -45,3 +45,10 @@ stations:
 #   station-next: 13   # physical pin 33 (hold = previous station)
 #   line-next: 19      # physical pin 35 (hold = previous line)
 # button_hold_time: 1.0
+
+# Waveshare 3.2inch RPi LCD (B): its three side keys are already wired to the
+# GPIO pins below. Uncomment to use them (instead of the block above):
+# buttons:
+#   station-next: 18   # KEY1, pin 12 (hold = previous station)
+#   page-next: 23      # KEY2, pin 16 (hold = previous train)
+#   line-next: 24      # KEY3, pin 18 (hold = previous line)
