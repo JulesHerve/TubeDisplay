@@ -69,9 +69,6 @@ class TflClient:
             data = data[0]
         return data
 
-    async def route_sequence(self, line_id: str, direction: str = "outbound") -> dict:
-        return await self._get(f"/Line/{quote(line_id, safe='')}/Route/Sequence/{direction}")
-
     async def arrivals(self, stop_id: str) -> list[dict]:
         data = await self._get(f"/StopPoint/{quote(stop_id, safe='')}/Arrivals")
         return data if isinstance(data, list) else []

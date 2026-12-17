@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import INPUT_ACTIONS, Settings, StationConfig
-from .diagram import build_window, locate_train
 from .lines import (
     CATEGORY_RANK,
     MODE_NAMES,
@@ -25,11 +24,8 @@ from .lines import (
 from .models import (
     Arrival,
     ArrivalsResponse,
-    DiagramStation,
-    DiagramTrain,
     DisplayResponse,
     Line,
-    LineDiagram,
     LineStatusEntry,
     SearchResult,
     Selection,
@@ -52,8 +48,6 @@ _NAME_SUFFIXES = (
 )
 # Ignore predictions for trains that left more than this long ago.
 _DEPARTED_GRACE = timedelta(seconds=30)
-# Line route sequences barely change; refetch once a day.
-_ROUTE_TTL = 24 * 3600
 
 
 class StationNotFound(Exception):
@@ -160,7 +154,6 @@ class TflService:
         self._sel_line: str | None = None
 
         self._tasks: list[asyncio.Task] = []
-        self._routes: dict[str, tuple[float, dict]] = {}
         self._subscribers: set[asyncio.Queue] = set()
 
     # ------------------------------------------------------------------ lifecycle
@@ -461,9 +454,12 @@ class TflService:
         if cache.data is None:
             raise TflError(cache.error or "arrivals unavailable")
 
+        limit = limit or self.settings.arrivals_limit
         now_mono = self._mono()
         arrivals: list[Arrival] = []
-        for a in cache.data:
+        for a in cache.data:  # soonest first
+            if len(arrivals) == limit:
+                break
             remaining = a["_due_mono"] - now_mono
             if a["line_id"] not in allowed or remaining < -_DEPARTED_GRACE.total_seconds():
                 continue
@@ -480,7 +476,6 @@ class TflService:
                     due=seconds < 60,
                 )
             )
-        arrivals = arrivals[: limit or self.settings.arrivals_limit]
         return ArrivalsResponse(
             station=station,
             line=line,
@@ -652,85 +647,15 @@ class TflService:
         step = 1 if direction == "next" else -1
         if kind == "page":
             self.publish({"type": "page", "step": step})
-        elif kind == "view":
-            self.publish({"type": "view", "step": step})
         elif kind == "station":
             await self.cycle_station(step)
         else:
             await self.cycle_line(step)
 
-    # ------------------------------------------------------------------ diagrams
-
-    async def _route(self, line_id: str) -> dict:
-        cached = self._routes.get(line_id)
-        if cached and self._mono() - cached[0] < _ROUTE_TTL:
-            return cached[1]
-        try:
-            raw = await self.client.route_sequence(line_id)
-        except TflError:
-            if cached:
-                return cached[1]
-            raise
-        names: dict[str, str] = {}
-        for seq in raw.get("stopPointSequences", []):
-            for sp in seq.get("stopPoint", []):
-                stop = sp.get("stationId") or sp.get("id")
-                if stop and sp.get("name"):
-                    names.setdefault(stop, clean_station_name(sp["name"]))
-        for st in raw.get("stations", []):
-            if st.get("id") and st.get("name"):
-                names.setdefault(st["id"], clean_station_name(st["name"]))
-        data = {
-            "names": names,
-            "routes": [r["naptanIds"] for r in raw.get("orderedLineRoutes", []) if r.get("naptanIds")],
-        }
-        self._routes[line_id] = (self._mono(), data)
-        return data
-
-    async def get_diagram(
-        self, station: Station, line_id: str, arrivals: list[Arrival], span: int = 2
-    ) -> LineDiagram | None:
-        line = next((l for l in station.lines if l.id == line_id), None)
-        if line is None:
-            return None
-        route = await self._route(line_id)
-        window = build_window(route["routes"], set(station.stop_ids), span)
-        if window is None:
-            return None
-        names = [route["names"].get(stop, stop) for stop in window.stations]
-        trains: dict[int, DiagramTrain] = {}
-        for a in arrivals:  # already soonest first
-            if a.line_id != line_id:
-                continue
-            index = locate_train(a.current_location, names, window.current_index)
-            if index is None or index in trains:
-                continue
-            trains[index] = DiagramTrain(
-                station_index=index,
-                direction="down" if index < window.current_index else "up",
-                destination=a.destination,
-                seconds=a.seconds,
-                minutes=a.minutes,
-                due=a.due,
-            )
-        return LineDiagram(
-            line_id=line.id,
-            line_name=line.name,
-            colour=line.colour,
-            text_colour=line.text_colour,
-            stations=[
-                DiagramStation(id=stop, name=name, current=i == window.current_index)
-                for i, (stop, name) in enumerate(zip(window.stations, names))
-            ],
-            current_index=window.current_index,
-            trains=sorted(trains.values(), key=lambda t: t.station_index),
-        )
-
     # -------------------------------------------------------------------- display
 
-    async def get_display(
-        self, limit: int | None = None, disrupted_only: bool = False, span: int = 2
-    ) -> DisplayResponse:
+    async def get_display(self, limit: int | None = None, disrupted_only: bool = False) -> DisplayResponse:
+        """Everything the screen shows, in one payload."""
         try:
             status = await self.get_status(disrupted_only=disrupted_only)
             status_error = None
@@ -738,33 +663,12 @@ class TflService:
             status, status_error = None, str(exc)
         selection = await self.get_selection()
         arrivals, arrivals_error = None, None
-        diagrams: dict[str, LineDiagram] = {}
-        station = selection.station
-        if station:
+        if selection.station:
             line_filter = selection.line.id if selection.line else None
             try:
-                # Fetch generously so trains further down the line can be
-                # placed on the diagram, then trim to what was asked for.
-                arrivals = await self.get_arrivals(station, line_filter, 50)
+                arrivals = await self.get_arrivals(selection.station, line_filter, limit)
             except TflError as exc:
                 arrivals_error = str(exc)
-            all_arrivals = arrivals.arrivals if arrivals else []
-            if arrivals:
-                arrivals.arrivals = arrivals.arrivals[: limit or self.settings.arrivals_limit]
-            wanted = list(dict.fromkeys(a.line_id for a in (arrivals.arrivals if arrivals else [])))
-            if not wanted and station.lines:
-                wanted = [line_filter or station.lines[0].id]
-            results = await asyncio.gather(
-                *(self.get_diagram(station, line_id, all_arrivals, span) for line_id in wanted),
-                return_exceptions=True,
-            )
-            for line_id, result in zip(wanted, results):
-                if isinstance(result, LineDiagram):
-                    diagrams[line_id] = result
-                elif isinstance(result, TflError):
-                    log.warning("no diagram for %s: %s", line_id, result)
-                elif isinstance(result, BaseException):
-                    raise result
         else:
             arrivals_error = "no station selected"
         return DisplayResponse(
@@ -774,5 +678,4 @@ class TflService:
             selection=selection,
             arrivals=arrivals,
             arrivals_error=arrivals_error,
-            diagrams=diagrams,
         )

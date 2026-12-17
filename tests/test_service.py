@@ -284,42 +284,24 @@ async def test_no_stations_configured(settings, client):
     assert display.arrivals is None and display.arrivals_error == "no station selected"
 
 
-# ------------------------------------------------------- diagrams and input
+# ---------------------------------------------------------- display and input
 
 
-async def test_display_includes_diagram_with_trains(service, fake):
-    fake.arrivals = {
-        "940GZZLUSTD": [
-            make_arrival("940GZZLUSTD", "central", "tube", 90, towards="Epping",
-                         location="Between Mile End and Stratford"),
-            make_arrival("940GZZLUSTD", "central", "tube", 200, towards="West Ruislip",
-                         location="At Leytonstone Platform 1"),
-            make_arrival("940GZZLUSTD", "central", "tube", 400, towards="Epping", location="At Mile End"),
-            make_arrival("940GZZLUSTD", "jubilee", "tube", 30, towards="Stanmore"),
-        ]
-    }
+async def test_display_payload_follows_selection(service, fake):
+    _stratford_arrivals(fake)
     await service.set_selection(favourite=0, line="central")
     display = await service.get_display(limit=2)
-    assert len(display.arrivals.arrivals) == 2
-    diagram = display.diagrams["central"]
-    assert [s.name for s in diagram.stations] == ["Leytonstone", "Leyton", "Stratford", "Mile End", "Bethnal Green"]
-    assert diagram.current_index == 2 and diagram.stations[2].current
-    # Soonest train per station; trains below move up, trains above move down.
-    assert [(t.station_index, t.direction, t.seconds) for t in diagram.trains] == [(0, "down", 200), (3, "up", 90)]
+    assert [a.line_id for a in display.arrivals.arrivals] == ["central"]
+    assert display.selection.line.id == "central"
+    display = await service.get_display(limit=2, disrupted_only=True)
+    assert all(l.category != "good" for l in display.status.lines)
 
 
-async def test_display_survives_missing_route(service, fake):
-    fake.arrivals = {"940GZZLUSTD": [make_arrival("940GZZLUSTD", "jubilee", "tube", 30)]}
+async def test_display_reports_tfl_outage(service, fake):
+    fake.down = True
     display = await service.get_display()
-    assert display.diagrams == {}  # no route data for jubilee in the fake
-    assert display.arrivals.arrivals[0].line_id == "jubilee"
-
-
-async def test_route_sequence_cached(service, fake):
-    station = await service.resolve_station("HUBSRA")
-    await service.get_diagram(station, "central", [])
-    await service.get_diagram(station, "central", [])
-    assert fake.count("/Line/central/Route") == 1
+    assert display.status is None and display.status_error
+    assert display.arrivals is None and display.arrivals_error
 
 
 async def test_input_actions_and_events(service):
@@ -332,8 +314,6 @@ async def test_input_actions_and_events(service):
     await service.handle_input("line-prev")
     assert (await service.get_selection()).line.id == "jubilee"
     assert queue.get_nowait() == {"type": "selection"}
-    await service.handle_input("view-next")
-    assert queue.get_nowait() == {"type": "view", "step": 1}
     with pytest.raises(ValueError):
         await service.handle_input("explode")
     service.unsubscribe(queue)

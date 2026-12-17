@@ -103,34 +103,6 @@ class SelectionUpdate(BaseModel):
     line: str | None = None
 
 
-class DiagramStation(BaseModel):
-    id: str
-    name: str
-    current: bool
-
-
-class DiagramTrain(BaseModel):
-    station_index: int  # index into LineDiagram.stations the train is at/near
-    direction: str  # "down" or "up": which way it moves on the diagram
-    destination: str
-    seconds: int
-    minutes: int
-    due: bool
-
-
-class LineDiagram(BaseModel):
-    """A short strip map of the line around the selected station (top to
-    bottom), with approaching trains placed on it."""
-
-    line_id: str
-    line_name: str
-    colour: str
-    text_colour: str
-    stations: list[DiagramStation]
-    current_index: int
-    trains: list[DiagramTrain]
-
-
 class FavouriteStation(BaseModel):
     index: int
     station: Station | None  # None if it could not be resolved
@@ -144,4 +116,3 @@ class DisplayResponse(BaseModel):
     selection: Selection
     arrivals: ArrivalsResponse | None
     arrivals_error: str | None = None
-    diagrams: dict[str, LineDiagram] = {}  # keyed by line ID

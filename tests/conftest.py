@@ -54,19 +54,6 @@ class FakeTfl:
         self.down = False
         self.hub = load("stoppoint_HUBSRA.json")
         self.status = load("line_status.json")
-        # A trimmed Central line route sequence around Stratford.
-        central = ["940GZZLUBLG", "940GZZLUMED", "940GZZLUSTD", "940GZZLULYN", "940GZZLULYS"]
-        names = ["Bethnal Green", "Mile End", "Stratford", "Leyton", "Leytonstone"]
-        self.routes = {
-            "central": {
-                "lineId": "central",
-                "stopPointSequences": [
-                    {"stopPoint": [{"id": s, "stationId": s, "name": f"{n} Underground Station"}
-                                   for s, n in zip(central, names)]}
-                ],
-                "orderedLineRoutes": [{"name": "West Ruislip - Epping", "naptanIds": central}],
-            }
-        }
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -77,10 +64,6 @@ class FakeTfl:
             return httpx.Response(500)
         if path.startswith("/Line/Mode/"):
             return httpx.Response(200, json=self.status)
-        if m := re.fullmatch(r"/Line/([^/]+)/Route/Sequence/outbound", path):
-            if m.group(1) in self.routes:
-                return httpx.Response(200, json=self.routes[m.group(1)])
-            return httpx.Response(404)
         if path.startswith("/StopPoint/Search/"):
             query = path.rsplit("/", 1)[1].lower()
             data = load("search_stratford.json") if "stratford" in query else {"matches": []}

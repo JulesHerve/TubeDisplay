@@ -28,5 +28,12 @@ exec "$BROWSER" \
   --overscroll-history-navigation=0 \
   --password-store=basic \
   --incognito \
+  --no-first-run \
+  --disable-sync \
+  --disable-extensions \
+  --disable-component-update \
+  --disable-background-networking \
+  --disable-features=Translate,MediaRouter,OptimizationHints \
+  --check-for-update-interval=31536000 \
   "$@" \
   "$URL$PAGE"

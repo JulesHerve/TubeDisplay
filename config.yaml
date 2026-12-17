@@ -34,23 +34,17 @@ stations:
   - name: Canary Wharf
     lines: [jubilee, dlr, elizabeth]
 
-# Physical buttons (Raspberry Pi only). Map an action to the BCM GPIO pin the
-# button is wired to; the other leg of each button goes to any GND pin.
-# Actions: page-next, page-prev, station-next, station-prev, line-next, line-prev,
-#          view-next (small screen: swap between departures and the line map)
+# Buttons (Raspberry Pi only): map an action to the BCM GPIO pin it is wired to.
+# Actions: page-next, page-prev, station-next, station-prev, line-next, line-prev
 # Holding a button for button_hold_time seconds does the opposite action.
-# Uncomment to enable (needs gpiozero; see README):
-# buttons:
-#   page-prev: 5       # physical pin 29
-#   page-next: 6       # physical pin 31
-#   station-next: 13   # physical pin 33 (hold = previous station)
-#   line-next: 19      # physical pin 35 (hold = previous line)
-# button_hold_time: 1.0
-
-# Waveshare 3.2inch RPi LCD (B): its three side keys are already wired to the
-# GPIO pins below. Uncomment to use them (instead of the block above):
+#
+# The Waveshare 3.2inch RPi LCD (B)'s three side keys are already wired to the
+# pins below. Remove the "# " from these four lines to use them:
 # buttons:
 #   station-next: 18   # KEY1, pin 12 (hold = previous station)
 #   page-next: 23      # KEY2, pin 16 (hold = previous train)
 #   line-next: 24      # KEY3, pin 18 (hold = previous line)
-#   (Rather have a key for the line map? Change one of these to view-next.)
+#
+# Extra buttons on the free pins (see docs/HARDWARE.md) go in the same block, e.g.
+#   page-prev: 5       # pin 29
+# button_hold_time: 1.0

@@ -126,11 +126,10 @@ def create_app(
     async def display(
         limit: int | None = Limit,
         disrupted: bool = Query(False, description="Only include lines that are not Good Service"),
-        span: int = Query(2, ge=0, le=6, description="Stations either side on the line diagram"),
         service: TflService = Depends(svc),
     ) -> DisplayResponse:
-        """Line status + current selection + its departures + line diagrams, in one payload."""
-        return await service.get_display(limit=limit, disrupted_only=disrupted, span=span)
+        """Line status + current selection + its departures, in one payload."""
+        return await service.get_display(limit=limit, disrupted_only=disrupted)
 
     # -- input from buttons / touch / keyboard ------------------------------
     @app.post("/api/input/{action}", status_code=204, tags=["display"])

@@ -113,9 +113,9 @@ nano ~/TubeDisplay/config.yaml
 ```
 
 - Under `stations:`, list your stations (see the README for finding IDs).
-- To use the screen's side keys, find the block that starts
-  `# Waveshare 3.2inch RPi LCD (B)` and remove the `# ` from its `buttons:` line and the three
-  lines under it. The keys then do:
+- To use the screen's side keys, find the comment about the
+  `Waveshare 3.2inch RPi LCD (B)`'s side keys and remove the `# ` from the `buttons:` line
+  under it and from the three lines after that. The keys then do:
 
   | Key | Press | Hold for 1 second |
   | --- | --- | --- |
@@ -123,17 +123,7 @@ nano ~/TubeDisplay/config.yaml
   | KEY2 | Next train | Previous train |
   | KEY3 | Next line filter | Previous line filter |
 
-  If you'd rather have a key that shows the line map, change one of the three to
-  `view-next`, e.g. `line-next: 24` becomes `view-next: 24`.
-
 Save with Ctrl+O, Enter, Ctrl+X.
-
-**Line map.** The small screen has a second view: a shrunk line diagram with the trains on
-it. Tap **MAP** in the top corner to see it and tap the map to go back. To have the screen
-swap between the two by itself, run `nano ~/.xinitrc` and put
-`TUBEDISPLAY_PAGE="/display?kiosk=1&cycle=15"` at the start of the last line (the one
-starting `exec`), so it reads `TUBEDISPLAY_PAGE="/display?kiosk=1&cycle=15" exec ...`.
-That swaps every 15 seconds.
 
 ## 8. Install TubeDisplay
 
@@ -144,7 +134,7 @@ sudo reboot
 
 The script installs everything, starts the backend at boot, and sets the Pi to log in by
 itself and open the display full screen. After the reboot, the display appears on the 3.2"
-screen after about a minute. It picks the compact layout automatically.
+screen after about a minute.
 
 Touch: tap the card for the next train, a row to show that train, the station name for the
 next station, and the line chip to filter by line. The touch is resistive, so press firmly

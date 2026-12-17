@@ -8,67 +8,29 @@
   <link rel="stylesheet" href="/static/display.css">
 </head>
 <body>
+  <!-- Made for a 3.2" 320×240 screen. Bigger windows show it scaled up, centred. -->
   <main class="screen">
-    <section class="board">
-      <div class="diagram" id="diagram">
-        <div class="track" id="track"></div>
-        <div class="stops" id="stops"></div>
-      </div>
+    <header class="head">
+      <div class="station" id="station" role="button" title="Next station"></div>
+      <div class="filter" id="filter" role="button" title="Change line"></div>
+    </header>
 
-      <article class="card" id="card">
-        <div class="card-body" id="card-body">
-          <div class="tag" id="tag" role="button" title="Change line">NEXT</div>
-          <h1 class="destination" id="destination">LOADING</h1>
-          <div class="countdown">
-            <span class="count" id="count"></span><span class="unit" id="unit"></span>
-          </div>
-          <div class="location" id="location"></div>
-        </div>
-        <nav class="pager">
-          <button class="nav" id="prev" aria-label="Previous train">
-            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-          </button>
-          <div class="page" id="page"></div>
-          <button class="nav" id="next" aria-label="Next train">
-            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-          </button>
-        </nav>
-      </article>
-    </section>
-
-    <!-- Small screens (≤ 480px wide, e.g. a 3.2" 320×240 Pi LCD) use this instead. -->
-    <section class="compact-view" id="compact">
-      <header class="c-head">
-        <div class="c-station" id="c-station" role="button" title="Next station"></div>
-        <div class="c-filter" id="c-filter" role="button" title="Change line"></div>
-        <div class="c-mapbtn" id="c-mapbtn" role="button" title="Show the line map">MAP</div>
-      </header>
-      <article class="c-next" id="c-next">
-        <div class="c-info">
-          <div class="c-tag" id="c-tag"></div>
-          <div class="c-dest" id="c-dest"></div>
-          <div class="c-loc" id="c-loc"></div>
-        </div>
-        <div class="c-when">
-          <span class="c-count" id="c-count"></span>
-          <span class="c-unit" id="c-unit"></span>
-        </div>
-      </article>
-      <ol class="c-list" id="c-list"></ol>
-      <!-- Map view: the line diagram, shrunk to fit. Tap it to go back. -->
-      <div class="c-map" id="c-map" role="button" title="Show departures">
-        <div class="c-track" id="c-track"></div>
-        <div class="c-stops" id="c-stops"></div>
+    <article class="next" id="next" title="Next train">
+      <div class="info">
+        <div class="tag" id="tag"></div>
+        <div class="dest" id="dest">LOADING</div>
+        <div class="loc" id="loc"></div>
       </div>
-    </section>
-
-    <footer class="ticker" id="ticker">
-      <div class="ticker-off"></div>
-      <div class="ticker-glow">
-        <div class="ticker-on">
-          <div class="ticker-track" id="ticker-track"></div>
-        </div>
+      <div class="when">
+        <span class="count" id="count"></span>
+        <span class="unit" id="unit"></span>
       </div>
+    </article>
+
+    <ol class="list" id="list"></ol>
+
+    <footer class="ticker">
+      <div class="ticker-track" id="ticker-track"></div>
     </footer>
   </main>
   <script src="/static/display.js"></script>

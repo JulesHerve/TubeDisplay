@@ -1,10 +1,13 @@
 # TubeDisplay
 
-A home TfL departures display. A Python backend polls the
-[TfL Unified API](https://api.tfl.gov.uk), and a full-screen web UI shows a strip map
-of your line with approaching trains, a big countdown card, and a scrolling
-dot-matrix ticker of disruptions. It's made for a Raspberry Pi and a 10–15" screen,
-with touch or physical buttons. See [docs/HARDWARE.md](docs/HARDWARE.md) for what to buy.
+A home TfL departures display for a **Raspberry Pi with a 3.2" 320×240 screen**. A Python
+backend polls the [TfL Unified API](https://api.tfl.gov.uk), and a full-screen web page
+shows the next train with a big countdown, the trains after it, and a scrolling ticker of
+line disruptions. Control it by touch or with the screen's side keys.
+See [docs/HARDWARE.md](docs/HARDWARE.md) for what to buy and
+[docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md) to set it up.
+
+![The display at 320×240](docs/screenshots/display-320x240.png)
 
 The JSON API can also drive other displays (e-ink, LED matrix, microcontrollers).
 
@@ -34,34 +37,22 @@ Open <http://127.0.0.1:8000/display> for the display UI. Interactive API docs ar
 python -m tubedisplay.preview --watch 30
 ```
 
-### Display UI options
+On a computer the page shows the same 320×240 layout, scaled up to fit the window.
 
-Add these to the `/display` URL, e.g. `/display?kiosk=1&cards=5`:
+### Display options
+
+Add these to the `/display` URL, e.g. `/display?kiosk=1`:
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `cards` | 3 | How many departures the card pages through |
-| `span` | 2 | Stations shown either side of yours on the line diagram |
-| `poll` | 5 | Seconds between refreshes (the backend still only asks TfL every 30s) |
+| `poll` | 5 | Seconds between refreshes (the backend still only asks TfL every 30s; this keeps countdowns current) |
 | `kiosk` | off | `1` hides the mouse cursor |
-| `lite` | off | `1` turns off the LED ticker effect, for slower hardware |
-| `layout` | auto | `compact` or `full` to force a layout. Screens 480px wide or less get the compact layout automatically |
-| `view` | departures | Compact layout only: `map` starts on the line map |
-| `cycle` | off | Compact layout only: swap between departures and the line map every this many seconds (pauses for 30s after a button press) |
 
-**Compact layout (small screens).** On screens 480px wide or less, such as a 3.2" 320×240
-Pi LCD or a phone, the display switches to a simpler layout: the station name, a big card for
-the next train, a list of the trains after it, and the ticker. Tap the card for the next train,
-a list row to show that train, the station name for the next station, and the line chip to
-filter by line. Tap **MAP** (or press `m`) for a shrunk version of the line diagram, with
-the trains on it; tap the map to go back. See [docs/HARDWARE.md](docs/HARDWARE.md#small-screen-32-pi-lcd).
-
-![Compact layout at 320×240](docs/screenshots/display-compact-320x240.png)
-![Compact line map at 320×240](docs/screenshots/display-compact-map-320x240.png)
-
-Touch: tap ‹ › or swipe the card for other trains, tap the station name for the next
-station, and tap the line pill for the next line filter. Keyboard: ← → trains,
-↑ ↓ stations, Enter for line.
+**What's on screen.** The station name and line filter at the top, a big card in the line's
+colour for the next train, the trains after it, and the ticker at the bottom. Tap the card
+for the next train, a list row to show that train, the station name for the next station,
+and the line chip to filter by line. Keyboard: ← → trains, ↑ ↓ stations, Enter for line.
+The screen's side keys are set up in [docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md).
 
 ## Configuration
 
@@ -105,7 +96,7 @@ If the display is a separate device on your network, set `host: 0.0.0.0` in `con
 | PUT | `/api/selection` | `{"station_id": "HUBSRA", "line": "dlr"}` or `{"favourite": 1}`; omit `line` for all lines |
 | POST | `/api/selection/station/next` · `/prev` | Cycle configured stations (resets the line filter) |
 | POST | `/api/selection/line/next` · `/prev` | Cycle the line filter: all lines → each line → all lines |
-| POST | `/api/input/{action}` | Simulate a button: `page-next`, `page-prev`, `station-next`, `station-prev`, `line-next`, `line-prev`, `view-next` (small screen: departures ↔ map) |
+| POST | `/api/input/{action}` | Simulate a button: `page-next`, `page-prev`, `station-next`, `station-prev`, `line-next`, `line-prev` |
 | GET | `/api/events` | Server-sent events that tell open displays to page or refresh |
 | GET | `/api/health` | Liveness and last status refresh time |
 | GET | `/display` | The display UI |
@@ -128,33 +119,9 @@ countdown, so they stay correct even if the device's clock is wrong.
 
 ## Running on a Raspberry Pi
 
-Using the small 3.2" screen on a Pi 3B? Follow
-[docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md) instead: it covers attaching the screen,
-its driver, and `deploy/install-pi.sh`, which does steps 2–4 below in one go.
-
-1. Flash **Raspberry Pi OS (64-bit, with desktop)** with Raspberry Pi Imager, then
-   set it to log in to the desktop automatically (`sudo raspi-config` → System
-   Options → Boot / Auto Login → Desktop Autologin). Turn off screen blanking
-   (Display Options → Screen Blanking → No).
-2. Install TubeDisplay. `--system-site-packages` lets it use the Pi's preinstalled
-   `gpiozero` for buttons:
-   ```bash
-   git clone <this repo> ~/TubeDisplay && cd ~/TubeDisplay
-   python3 -m venv --system-site-packages .venv
-   .venv/bin/pip install -e .
-   ```
-3. Run the backend at boot. Edit the user and paths in `deploy/tubedisplay.service`, then:
-   ```bash
-   sudo cp deploy/tubedisplay.service /etc/systemd/system/
-   sudo systemctl enable --now tubedisplay
-   ```
-4. Open the display full screen at login: add this line to `~/.config/labwc/autostart`
-   (create it if needed):
-   ```
-   /home/pi/TubeDisplay/deploy/kiosk.sh &
-   ```
-5. Optional: wire up buttons ([docs/HARDWARE.md](docs/HARDWARE.md)) and uncomment
-   `buttons:` in `config.yaml`, then `sudo systemctl restart tubedisplay`.
+Follow [docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md): it covers attaching the
+screen, its driver, and `deploy/install-pi.sh`, which installs TubeDisplay, starts the
+backend at boot and opens the display full screen.
 
 ## Development
 
@@ -175,10 +142,9 @@ tubedisplay/
   api.py         FastAPI routes
   models.py      JSON response shapes (the contract for the display)
   lines.py       line colours, mode names, status categories
-  diagram.py     line strip map + placing trains from their reported location
   buttons.py     Raspberry Pi GPIO buttons
   preview.py     terminal preview client
   static/        display UI (HTML/CSS/JS, bundled DotGothic16 font, SIL OFL)
 deploy/          systemd unit and Chromium kiosk launcher
-docs/            hardware guide
+docs/            hardware and Pi setup guides
 ```

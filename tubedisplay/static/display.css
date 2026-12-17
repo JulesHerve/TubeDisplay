@@ -1,5 +1,7 @@
-/* Sizes are in --u: 1% of the width on a 16:10 screen, shrinking to fit
-   wider or taller screens, so the layout keeps its proportions anywhere. */
+/* Made for a 3.2" 320×240 screen. Sizes are in --u = 1% of the width of a 4:3
+   box that fits the window, so at 320×240 most text is exactly 16px (5u), the
+   size the pixel font is drawn for, and the countdown is 48px. Bigger windows
+   (e.g. previewing on a computer) show the same box scaled up and centred. */
 
 @font-face {
   font-family: "DotGothic16";
@@ -8,13 +10,10 @@
 }
 
 :root {
-  --u: min(1vw, 1.6vh);
-  --line: #00782a;
+  --u: min(1vw, 1.3333vh);
+  --line: #3b3b3b;
   --on-line: #ffffff;
-  --bg: #eef5ef;
-  --ink: #1d2420;
   --amber: #ffb52e;
-  --ticker-h: calc(var(--u) * 10);
 }
 
 * { box-sizing: border-box; }
@@ -23,304 +22,34 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #141414;
+  background: #000;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 body {
+  display: grid;
+  place-items: center;
   font-family: "DotGothic16", ui-monospace, monospace;
   text-transform: uppercase;
-  color: var(--ink);
+  color: #f2f2f2;
 }
 
 body.kiosk, body.kiosk * { cursor: none !important; }
 
 .screen {
-  height: 100vh;
-  width: 100vw;
-  display: grid;
-  grid-template-rows: 1fr var(--ticker-h);
-  grid-template-columns: minmax(0, 1fr); /* long text must never widen the page */
-  gap: calc(var(--u) * 1);
-}
-
-/* ------------------------------------------------------------------ board */
-
-.board {
-  background: var(--bg);
-  display: grid;
-  grid-template-columns: 1fr calc(var(--u) * 44.5);
-  gap: calc(var(--u) * 3);
-  padding: calc(var(--u) * 3) calc(var(--u) * 3) calc(var(--u) * 3) calc(var(--u) * 5);
-  transition: background-color 0.4s;
-  min-height: 0;
-}
-
-/* --------------------------------------------------------------- diagram */
-
-.diagram {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-}
-
-.track {
-  position: absolute;
-  width: calc(var(--u) * 0.75);
-  background: var(--line);
-  border-radius: 999px;
-  transition: background-color 0.4s;
-}
-
-.stops {
-  position: relative;
-  height: 100%;
-  display: grid;
-  grid-auto-rows: 1fr;
-  align-items: start;
-}
-
-.stop { min-width: 0; padding-top: calc(var(--u) * 0.6); }
-
-.stop .head {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 3.6);
-}
-
-.dot {
-  flex: none;
-  width: calc(var(--u) * 2.6);
-  height: calc(var(--u) * 2.6);
-  margin: 0 calc(var(--u) * 0.6);
-  border-radius: 50%;
-  background: var(--bg);
-  border: calc(var(--u) * 0.6) solid var(--line);
-  position: relative;
-  z-index: 1;
-  transition: background-color 0.4s, border-color 0.4s;
-}
-
-.name {
-  font-size: calc(var(--u) * 2.25);
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.stop.current .dot {
-  width: calc(var(--u) * 3.8);
-  height: calc(var(--u) * 3.8);
-  margin: 0;
-  background: var(--line);
-}
-
-.stop.current .name {
-  font-size: calc(var(--u) * 3.3);
-  white-space: normal;
-  line-height: 1.05;
-  cursor: pointer;
-}
-
-.hint {
-  margin: calc(var(--u) * 0.5) 0 0 calc(var(--u) * 7.4);
-  font-size: calc(var(--u) * 1.4);
-  opacity: 0.55;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.train {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--u) * 0.6);
-  margin: calc(var(--u) * 0.7) 0 0 calc(var(--u) * 7.4);
-  padding: calc(var(--u) * 0.35) calc(var(--u) * 1.3) calc(var(--u) * 0.35) calc(var(--u) * 0.9);
-  border-radius: 999px;
-  background: var(--line);
-  color: var(--on-line);
-  font-size: calc(var(--u) * 1.55);
-  line-height: 1.2;
-  white-space: nowrap;
-  max-width: calc(100% - var(--u) * 7.4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.train svg, .nav svg {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.train svg { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); }
-
-/* ------------------------------------------------------------------ card */
-
-.card {
-  background: var(--line);
-  color: var(--on-line);
-  border-radius: calc(var(--u) * 3.6);
-  padding: calc(var(--u) * 2.6) calc(var(--u) * 2.8) calc(var(--u) * 2.4);
+  width: calc(var(--u) * 100);
+  height: calc(var(--u) * 75);
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  transition: background-color 0.4s, color 0.4s;
-}
-
-.card-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.card-body.flip { animation: flip 0.22s ease-out; }
-@keyframes flip {
-  from { opacity: 0; transform: translateY(calc(var(--u) * 1)); }
-  to { opacity: 1; transform: none; }
-}
-
-.tag {
-  align-self: flex-start;
-  background: var(--on-line);
-  color: var(--line);
-  border-radius: 999px;
-  padding: calc(var(--u) * 0.45) calc(var(--u) * 1.4);
-  font-size: calc(var(--u) * 1.5);
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.destination {
-  margin: calc(var(--u) * 1.6) 0 0;
-  font-weight: normal;
-  font-size: calc(var(--u) * 4);
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-.destination.long { font-size: calc(var(--u) * 3.3); }
-.destination.longer { font-size: calc(var(--u) * 2.7); }
-
-.countdown {
-  margin-top: auto;
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--u) * 1.2);
-  line-height: 0.8;
-}
-
-.count { font-size: calc(var(--u) * 19); }
-.count.word { font-size: calc(var(--u) * 11); }
-.unit { font-size: calc(var(--u) * 3.8); }
-
-.location {
-  margin-top: calc(var(--u) * 1.6);
-  font-size: calc(var(--u) * 1.7);
-  line-height: 1.25;
-  min-height: 1.25em;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: calc(var(--u) * 1.6);
-}
-
-.nav {
-  width: calc(var(--u) * 5.6);
-  height: calc(var(--u) * 5.6);
-  border: 0;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--on-line);
-  color: var(--line);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 0.1s;
-}
-.nav:active { transform: scale(0.92); }
-.nav:disabled { opacity: 0.35; }
-.nav svg { width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); }
-
-.page { font-size: calc(var(--u) * 1.6); letter-spacing: 0.06em; }
-.page b { font-weight: normal; color: var(--accent, #ffe14d); }
-
-/* ---------------------------------------------------------------- ticker */
-
-.ticker {
-  position: relative;
-  overflow: hidden;
-  background: #0b0b0b;
-  border-top: calc(var(--u) * 0.25) solid #262626;
-}
-
-/* Unlit LEDs, and the lit layer masked to the same fixed dot grid so the
-   text slides across the dots like a real dot-matrix sign. */
-.ticker-off, .ticker-on {
-  position: absolute;
-  inset: 0;
-  --pitch: calc(var(--u) * 0.46);
-}
-.ticker-off {
-  background-image: radial-gradient(circle, #2a1c06 40%, transparent 46%);
-  background-size: var(--pitch) var(--pitch);
-}
-.ticker-glow { position: absolute; inset: 0; filter: drop-shadow(0 0 calc(var(--u) * 0.3) rgba(255, 160, 20, 0.9)) brightness(1.15); }
-.ticker-on {
-  -webkit-mask-image: radial-gradient(circle, #000 50%, transparent 58%);
-  mask-image: radial-gradient(circle, #000 50%, transparent 58%);
-  -webkit-mask-size: var(--pitch) var(--pitch);
-  mask-size: var(--pitch) var(--pitch);
-  display: flex;
-  align-items: center;
-}
-.lite .ticker-on { -webkit-mask-image: none; mask-image: none; }
-.lite .ticker-glow { filter: none; }
-
-.ticker-track {
-  display: flex;
-  white-space: nowrap;
-  color: var(--amber);
-  font-size: calc(var(--u) * 4.6);
-  line-height: 1;
-  will-change: transform;
-}
-.ticker-track span { padding-right: calc(var(--u) * 12); }
-
-@keyframes scroll { to { transform: translateX(var(--shift)); } }
-
-/* ===================================================== compact (≤ 480px)
-   For small screens such as a 3.2" 320×240 Pi LCD. Sizes are in --u =
-   1% of the width on a 4:3 screen, so at 320×240 most text is exactly 16px,
-   the size the pixel font is drawn for, and the countdown is 48px. */
-
-.compact-view { display: none; }
-
-body.compact {
-  --u: min(1vw, 1.3333vh);
-  --ticker-h: calc(var(--u) * 9);
-}
-body.compact .board { display: none; }
-body.compact .screen { gap: 0; background: #141414; }
-body.compact .compact-view {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
   background: #141414;
-  color: #f2f2f2;
+  overflow: hidden;
 }
 
-.c-head {
+/* ------------------------------------------------------------- header */
+
+.head {
   flex: none;
   height: calc(var(--u) * 10);
   display: flex;
@@ -331,7 +60,7 @@ body.compact .compact-view {
   font-size: calc(var(--u) * 5);
   line-height: 1;
 }
-.c-station {
+.station {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -339,7 +68,7 @@ body.compact .compact-view {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.c-filter {
+.filter {
   flex: none;
   padding: calc(var(--u) * 0.6) calc(var(--u) * 2);
   border: calc(var(--u) * 0.4) solid #5a5a5a;
@@ -347,18 +76,12 @@ body.compact .compact-view {
   color: #c8c8c8;
   cursor: pointer;
 }
-.c-filter:empty { display: none; }
-.c-mapbtn {
-  flex: none;
-  padding: calc(var(--u) * 0.6) calc(var(--u) * 2);
-  border: calc(var(--u) * 0.4) solid #5a5a5a;
-  border-radius: 999px;
-  color: #c8c8c8;
-  cursor: pointer;
-}
-.c-filter.on { background: var(--line); border-color: var(--line); color: var(--on-line); }
+.filter:empty { display: none; }
+.filter.on { background: var(--line); border-color: var(--line); color: var(--on-line); }
 
-.c-next {
+/* ------------------------------------------------------ next-train card */
+
+.next {
   flex: none;
   height: calc(var(--u) * 36);
   margin: calc(var(--u) * 2) calc(var(--u) * 2) calc(var(--u) * 1);
@@ -371,19 +94,23 @@ body.compact .compact-view {
   cursor: pointer;
   transition: background-color 0.4s, color 0.4s;
 }
-.c-next.flip { animation: flip 0.22s ease-out; }
+.next.flip { animation: flip 0.22s ease-out; }
+@keyframes flip {
+  from { opacity: 0; transform: translateY(calc(var(--u) * 1)); }
+  to { opacity: 1; transform: none; }
+}
 
-.c-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.c-tag, .c-loc {
+.info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tag, .loc {
   font-size: calc(var(--u) * 5);
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.c-tag { opacity: 0.85; }
-.c-loc { margin-top: auto; }
-.c-dest {
+.tag { opacity: 0.85; }
+.loc { margin-top: auto; }
+.dest {
   margin-top: calc(var(--u) * 1.2);
   font-size: calc(var(--u) * 10);
   line-height: 1;
@@ -391,20 +118,22 @@ body.compact .compact-view {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.c-dest.small { font-size: calc(var(--u) * 5); max-height: 3em; }
+.dest.small { font-size: calc(var(--u) * 5); max-height: 3em; }
 
-.c-when {
+.when {
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
 }
-.c-count { font-size: calc(var(--u) * 15); line-height: 0.9; }
-.c-count.word { font-size: calc(var(--u) * 10); }
-.c-unit { font-size: calc(var(--u) * 5); line-height: 1; margin-top: calc(var(--u) * 1); }
+.count { font-size: calc(var(--u) * 15); line-height: 0.9; }
+.count.word { font-size: calc(var(--u) * 10); }
+.unit { font-size: calc(var(--u) * 5); line-height: 1; margin-top: calc(var(--u) * 1); }
 
-.c-list {
+/* ------------------------------------------------------ following trains */
+
+.list {
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -412,7 +141,7 @@ body.compact .compact-view {
   margin: 0;
   padding: 0 calc(var(--u) * 2) 0 calc(var(--u) * 3);
 }
-.c-list li {
+.list li {
   height: calc(var(--u) * 8);
   display: flex;
   align-items: center;
@@ -422,112 +151,42 @@ body.compact .compact-view {
   border-bottom: calc(var(--u) * 0.3) solid #262626;
   cursor: pointer;
 }
-.c-list li::before {
+.list li::before {
   content: "";
   flex: none;
   width: calc(var(--u) * 1.2);
   height: calc(var(--u) * 5);
   border-radius: calc(var(--u) * 0.3);
   background: var(--row);
+  /* a faint edge so very dark lines (Northern is black) still show */
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.25) rgba(255, 255, 255, 0.22);
 }
-.c-time { flex: none; width: 6.5ch; }
-.c-row-dest { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time { flex: none; width: 6.5ch; }
+.row-dest { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* The LED dot effect is too fine at this size; use plain glowing text. */
-body.compact .ticker-off { display: none; }
-body.compact .ticker-on { -webkit-mask-image: none; mask-image: none; }
-body.compact .ticker-glow { filter: drop-shadow(0 0 calc(var(--u) * 0.6) rgba(255, 160, 20, 0.6)); }
-body.compact .ticker-track { font-size: calc(var(--u) * 5); }
+/* --------------------------------------------------------------- ticker */
 
-/* Map view: the line diagram on its own, light like the big screen. */
-.c-map { display: none; }
-body.compact.map .c-head,
-body.compact.map .c-next,
-body.compact.map .c-list { display: none; }
-body.compact.map .compact-view { background: var(--bg); color: #1a1a1a; }
-body.compact.map .c-map {
-  display: block;
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 2);
-  cursor: pointer;
-}
-.c-stops {
-  height: 100%;
-  display: grid;
-  grid-auto-rows: calc(var(--u) * 13);
-  align-content: center;
-}
-.c-stop {
-  display: grid;
-  grid-template-columns: calc(var(--u) * 8) minmax(0, 1fr);
-  column-gap: calc(var(--u) * 2);
-  align-content: center;
-}
-.c-dot {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: center;
-  align-self: center;
-  box-sizing: border-box;
-  width: calc(var(--u) * 4.6);
-  height: calc(var(--u) * 4.6);
-  border-radius: 50%;
-  border: calc(var(--u) * 1.3) solid var(--line);
-  background: var(--bg);
-  position: relative;
-  z-index: 1;
-}
-.c-stop.current .c-dot { width: calc(var(--u) * 7.5); height: calc(var(--u) * 7.5); background: var(--line); }
-.c-name {
-  grid-column: 2;
-  font-size: calc(var(--u) * 5);
-  line-height: 1.15;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.c-stop.current .c-name { font-size: calc(var(--u) * 6.5); }
-.c-sub {
-  grid-column: 2;
-  font-size: calc(var(--u) * 4);
-  line-height: 1.1;
-  color: #6a6a6a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.c-pill {
-  grid-column: 2;
-  justify-self: start;
-  max-width: 100%;
+.ticker {
+  flex: none;
+  height: calc(var(--u) * 9);
   display: flex;
   align-items: center;
-  gap: calc(var(--u) * 1);
-  margin-top: calc(var(--u) * 1);
-  padding: calc(var(--u) * 0.5) calc(var(--u) * 2.2) calc(var(--u) * 0.5) calc(var(--u) * 1.4);
-  border-radius: 999px;
-  background: var(--line);
-  color: var(--on-line);
+  overflow: hidden;
+  background: #0b0b0b;
+  border-top: calc(var(--u) * 0.25) solid #262626;
+}
+
+/* The glow is a text-shadow, drawn once into the moving layer. (A CSS filter
+   here would be redrawn on every animation frame, which a Pi 3B feels.) */
+.ticker-track {
+  display: flex;
+  white-space: nowrap;
+  color: var(--amber);
   font-size: calc(var(--u) * 5);
   line-height: 1;
-  white-space: nowrap;
+  text-shadow: 0 0 calc(var(--u) * 0.6) rgba(255, 160, 20, 0.6);
+  will-change: transform;
 }
-.c-pill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.c-pill svg {
-  flex: none;
-  width: calc(var(--u) * 4);
-  height: calc(var(--u) * 4);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.c-track {
-  position: absolute;
-  width: calc(var(--u) * 1.6);
-  background: var(--line);
-  display: none;
-}
+.ticker-track span { padding-right: calc(var(--u) * 12); }
+
+@keyframes scroll { to { transform: translateX(var(--shift)); } }

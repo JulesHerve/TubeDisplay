@@ -19,6 +19,8 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs every request URL at INFO, and TfL URLs include the API key.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = load_settings(args.config)
     if args.host:
         settings.host = args.host
@@ -27,7 +29,9 @@ def main() -> None:
     if not settings.app_key:
         logging.getLogger("tubedisplay").info("no TFL_APP_KEY set; using anonymous TfL access")
 
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
+    # No access log: the screen polls every few seconds, which would fill the
+    # journal (and wear the Pi's SD card) with a line per request.
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, access_log=False)
 
 
 if __name__ == "__main__":
