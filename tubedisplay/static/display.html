@@ -41,6 +41,7 @@
       <header class="c-head">
         <div class="c-station" id="c-station" role="button" title="Next station"></div>
         <div class="c-filter" id="c-filter" role="button" title="Change line"></div>
+        <div class="c-mapbtn" id="c-mapbtn" role="button" title="Show the line map">MAP</div>
       </header>
       <article class="c-next" id="c-next">
         <div class="c-info">
@@ -54,6 +55,11 @@
         </div>
       </article>
       <ol class="c-list" id="c-list"></ol>
+      <!-- Map view: the line diagram, shrunk to fit. Tap it to go back. -->
+      <div class="c-map" id="c-map" role="button" title="Show departures">
+        <div class="c-track" id="c-track"></div>
+        <div class="c-stops" id="c-stops"></div>
+      </div>
     </section>
 
     <footer class="ticker" id="ticker">

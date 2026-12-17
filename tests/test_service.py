@@ -332,6 +332,8 @@ async def test_input_actions_and_events(service):
     await service.handle_input("line-prev")
     assert (await service.get_selection()).line.id == "jubilee"
     assert queue.get_nowait() == {"type": "selection"}
+    await service.handle_input("view-next")
+    assert queue.get_nowait() == {"type": "view", "step": 1}
     with pytest.raises(ValueError):
         await service.handle_input("explode")
     service.unsubscribe(queue)

@@ -123,7 +123,17 @@ nano ~/TubeDisplay/config.yaml
   | KEY2 | Next train | Previous train |
   | KEY3 | Next line filter | Previous line filter |
 
+  If you'd rather have a key that shows the line map, change one of the three to
+  `view-next`, e.g. `line-next: 24` becomes `view-next: 24`.
+
 Save with Ctrl+O, Enter, Ctrl+X.
+
+**Line map.** The small screen has a second view: a shrunk line diagram with the trains on
+it. Tap **MAP** in the top corner to see it and tap the map to go back. To have the screen
+swap between the two by itself, run `nano ~/.xinitrc` and put
+`TUBEDISPLAY_PAGE="/display?kiosk=1&cycle=15"` at the start of the last line (the one
+starting `exec`), so it reads `TUBEDISPLAY_PAGE="/display?kiosk=1&cycle=15" exec ...`.
+That swaps every 15 seconds.
 
 ## 8. Install TubeDisplay
 

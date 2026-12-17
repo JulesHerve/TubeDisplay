@@ -652,6 +652,8 @@ class TflService:
         step = 1 if direction == "next" else -1
         if kind == "page":
             self.publish({"type": "page", "step": step})
+        elif kind == "view":
+            self.publish({"type": "view", "step": step})
         elif kind == "station":
             await self.cycle_station(step)
         else:

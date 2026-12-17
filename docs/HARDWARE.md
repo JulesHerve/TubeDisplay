@@ -36,6 +36,7 @@ Everything can be done by touch, keyboard or physical buttons:
 | Next / previous train | ‹ › on the card, or swipe | → / ← | `page-next` / `page-prev` |
 | Next station | Tap the station name | ↓ (↑ for previous) | `station-next` (hold: previous) |
 | Next line filter | Tap the line pill or the "All lines" hint | Enter | `line-next` (hold: previous) |
+| Departures ↔ line map (small screen only) | Tap **MAP**, tap the map to go back | M | `view-next` |
 
 ## Option 1: GPIO buttons (cheapest, a little wiring)
 

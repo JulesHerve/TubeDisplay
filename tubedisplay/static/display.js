@@ -8,6 +8,9 @@
 //               ?lite=1   plain ticker (no LED effect) for slow hardware
 //               ?layout=compact|full  force a layout; by default screens
 //                         480px wide or less get the compact layout
+//               ?view=map  compact layout: start on the line map
+//               ?cycle=15  compact layout: swap departures and map every
+//                         15 seconds while nobody is pressing anything
 "use strict";
 
 const params = new URLSearchParams(location.search);
@@ -19,6 +22,7 @@ const TICKER_SPEED = 9; // ticker speed in --u per second
 const COMPACT_TICKER_SPEED = 12;
 const COMPACT_FETCH = 6; // departures to fetch for the compact list
 const LAYOUT = params.get("layout"); // "compact", "full" or null for automatic
+const CYCLE_MS = Math.max(0, +params.get("cycle") || 0) * 1000;
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
 if (params.get("lite") === "1") document.body.classList.add("lite");
@@ -40,6 +44,7 @@ let page = 0;
 let lastInteraction = 0;
 let offline = false;
 let tickerText = "";
+let view = params.get("view") === "map" ? "map" : "departures"; // compact only
 
 // ------------------------------------------------------------------ helpers
 
@@ -95,6 +100,16 @@ function step(delta) {
 
 // ------------------------------------------------------------------- render
 
+function setView(next, byUser = true) {
+  view = next;
+  if (byUser) lastInteraction = Date.now();
+  render();
+}
+
+function toggleView(byUser = true) {
+  setView(view === "map" ? "departures" : "map", byUser);
+}
+
 function render(animate = false) {
   if (!data) return;
   const arrivals = data.arrivals?.arrivals || [];
@@ -112,6 +127,12 @@ function render(animate = false) {
   root.setProperty("--bg", mix(colour, "#ffffff", 0.07));
   root.setProperty("--accent", onColour === "#FFFFFF" ? "#ffe14d" : mix(colour, "#000000", 0.35));
 
+  document.body.classList.toggle("map", compact && view === "map");
+  if (compact && view === "map") {
+    renderMap(diagram, selection, arrival);
+    renderTicker();
+    return;
+  }
   if (compact) {
     renderCompact(arrivals, arrival, animate);
     renderTicker();
@@ -160,14 +181,44 @@ function renderDiagram(diagram, selection) {
     stops.appendChild(row);
   });
   stops.style.gridTemplateRows = `repeat(${Math.max(stations.length, 1)}, 1fr)`;
-  placeTrack();
+  placeTrack($("track"), $("diagram"), "#stops .dot");
 }
 
-function placeTrack() {
-  const track = $("track");
-  const dots = [...document.querySelectorAll("#stops .dot")];
+// The small-screen version of the diagram: name on one line, train below it.
+function renderMap(diagram, selection, arrival) {
+  const stops = $("c-stops");
+  stops.replaceChildren();
+  const stations = diagram
+    ? diagram.stations
+    : selection.station ? [{ name: selection.station.name, current: true }] : [];
+  const trains = new Map((diagram?.trains || []).map((t) => [t.station_index, t]));
+
+  stations.forEach((station, index) => {
+    const row = el("div", station.current ? "c-stop current" : "c-stop");
+    row.append(el("span", "c-dot"), el("span", "c-name", station.name));
+    if (station.current) {
+      const line = arrival ? lineLabel(arrival) : diagram ? diagram.line_name.toUpperCase() : "";
+      const parts = [line];
+      if (selection.favourite_count > 1 && selection.favourite_index != null) {
+        parts.push(`${selection.favourite_index + 1}/${selection.favourite_count}`);
+      }
+      row.appendChild(el("span", "c-sub", parts.filter(Boolean).join(" · ")));
+    }
+    const train = trains.get(index);
+    if (train) {
+      const pill = el("span", "c-pill");
+      pill.append(chevron(train.direction), el("span", null, `${when(train)} · ${train.destination}`));
+      row.appendChild(pill);
+    }
+    stops.appendChild(row);
+  });
+  placeTrack($("c-track"), $("c-map"), "#c-stops .c-dot");
+}
+
+function placeTrack(track, container, dotSelector) {
+  const dots = [...document.querySelectorAll(dotSelector)];
   if (dots.length < 2) { track.style.display = "none"; return; }
-  const box = $("diagram").getBoundingClientRect();
+  const box = container.getBoundingClientRect();
   const first = dots[0].getBoundingClientRect();
   const last = dots[dots.length - 1].getBoundingClientRect();
   const top = first.top + first.height / 2 - box.top;
@@ -296,8 +347,7 @@ function renderTicker() {
 async function load() {
   try {
     const limit = compact ? Math.max(CARDS, COMPACT_FETCH) : CARDS;
-    const span = compact ? 0 : SPAN; // no line diagram in the compact layout
-    const r = await fetch(`/api/display?limit=${limit}&disrupted=true&span=${span}`, { cache: "no-store" });
+    const r = await fetch(`/api/display?limit=${limit}&disrupted=true&span=${SPAN}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     data = await r.json();
     offline = false;
@@ -314,6 +364,7 @@ function listen() {
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === "page") step(event.step);
+    if (event.type === "view" && compact) toggleView();
     if (event.type === "selection") { page = 0; load(); }
   };
 }
@@ -326,6 +377,8 @@ $("tag").onclick = () => press("line-next");
 $("c-station").onclick = () => press("station-next");
 $("c-filter").onclick = () => press("line-next");
 $("c-next").onclick = () => step(1);
+$("c-mapbtn").onclick = () => setView("map");
+$("c-map").onclick = () => setView("departures");
 
 let touchX = null;
 $("card").addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
@@ -346,6 +399,7 @@ document.addEventListener("keydown", (e) => {
     Enter: () => press("line-next"),
     " ": () => press("line-next"),
     l: () => press("line-next"),
+    m: () => compact && toggleView(),
     s: () => press("station-next"),
   };
   if (map[e.key]) { e.preventDefault(); map[e.key](); }
@@ -364,3 +418,9 @@ window.addEventListener("resize", () => {
 });
 
 document.fonts.ready.then(() => { load(); listen(); setInterval(load, POLL_MS); });
+
+if (CYCLE_MS) {
+  setInterval(() => {
+    if (compact && data && Date.now() - lastInteraction > IDLE_RESET_MS) toggleView(false);
+  }, CYCLE_MS);
+}

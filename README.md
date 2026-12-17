@@ -46,14 +46,18 @@ Add these to the `/display` URL, e.g. `/display?kiosk=1&cards=5`:
 | `kiosk` | off | `1` hides the mouse cursor |
 | `lite` | off | `1` turns off the LED ticker effect, for slower hardware |
 | `layout` | auto | `compact` or `full` to force a layout. Screens 480px wide or less get the compact layout automatically |
+| `view` | departures | Compact layout only: `map` starts on the line map |
+| `cycle` | off | Compact layout only: swap between departures and the line map every this many seconds (pauses for 30s after a button press) |
 
 **Compact layout (small screens).** On screens 480px wide or less, such as a 3.2" 320×240
 Pi LCD or a phone, the display switches to a simpler layout: the station name, a big card for
 the next train, a list of the trains after it, and the ticker. Tap the card for the next train,
 a list row to show that train, the station name for the next station, and the line chip to
-filter by line. See [docs/HARDWARE.md](docs/HARDWARE.md#small-screen-32-pi-lcd).
+filter by line. Tap **MAP** (or press `m`) for a shrunk version of the line diagram, with
+the trains on it; tap the map to go back. See [docs/HARDWARE.md](docs/HARDWARE.md#small-screen-32-pi-lcd).
 
 ![Compact layout at 320×240](docs/screenshots/display-compact-320x240.png)
+![Compact line map at 320×240](docs/screenshots/display-compact-map-320x240.png)
 
 Touch: tap ‹ › or swipe the card for other trains, tap the station name for the next
 station, and tap the line pill for the next line filter. Keyboard: ← → trains,
@@ -101,7 +105,7 @@ If the display is a separate device on your network, set `host: 0.0.0.0` in `con
 | PUT | `/api/selection` | `{"station_id": "HUBSRA", "line": "dlr"}` or `{"favourite": 1}`; omit `line` for all lines |
 | POST | `/api/selection/station/next` · `/prev` | Cycle configured stations (resets the line filter) |
 | POST | `/api/selection/line/next` · `/prev` | Cycle the line filter: all lines → each line → all lines |
-| POST | `/api/input/{action}` | Simulate a button: `page-next`, `page-prev`, `station-next`, `station-prev`, `line-next`, `line-prev` |
+| POST | `/api/input/{action}` | Simulate a button: `page-next`, `page-prev`, `station-next`, `station-prev`, `line-next`, `line-prev`, `view-next` (small screen: departures ↔ map) |
 | GET | `/api/events` | Server-sent events that tell open displays to page or refresh |
 | GET | `/api/health` | Liveness and last status refresh time |
 | GET | `/display` | The display UI |

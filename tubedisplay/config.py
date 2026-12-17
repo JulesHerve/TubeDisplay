@@ -17,6 +17,8 @@ INPUT_ACTIONS = (
     "station-prev",
     "line-next",
     "line-prev",
+    "view-next",  # small screen: switch between departures and the line map
+    "view-prev",
 )
 
 
