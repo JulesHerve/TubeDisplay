@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Sets up TubeDisplay on a Raspberry Pi in one go:
 #   1. installs the system packages it needs
-#   2. installs the Python app into .venv
-#   3. starts the backend at boot (systemd service "tubedisplay")
-#   4. opens the display full screen at boot
+#   2. sets up the OSOYOO 3.5" 480x320 SPI screen (driver, X11, touch)
+#   3. installs the Python app into .venv
+#   4. starts the backend at boot (systemd service "tubedisplay")
+#   5. opens the display full screen at boot
 #
 # Run it from the cloned repo on the Pi, as your normal user (not with sudo):
 #   bash deploy/install-pi.sh
-# It expects Raspberry Pi OS Lite with the 3.2" screen's driver set up (see
-# docs/PI-3B-SMALL-SCREEN.md), and runs the browser in a bare X11 session.
-# It is safe to run again, e.g. after a `git pull`.
+# It expects Raspberry Pi OS Lite (Bookworm or Trixie) and follows OSOYOO's own
+# setup for the Pi 3 (https://osoyoo.com/?p=60956). Full guide: docs/PI-SETUP.md.
+# It is safe to run again, e.g. after a `git pull`. Set SKIP_SCREEN=1 to leave
+# the screen setup alone (e.g. if you have set the screen up yourself).
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -29,12 +31,117 @@ sudo apt-get update
 # The Pi's own Chromium build is "chromium-browser" on older releases, "chromium" on newer.
 if apt-cache show chromium-browser >/dev/null 2>&1; then CHROMIUM=chromium-browser; else CHROMIUM=chromium; fi
 # Plus a bare X server just for the browser: no desktop needed.
-sudo apt-get install -y python3-venv python3-pip git curl "$CHROMIUM" \
-  xserver-xorg xserver-xorg-video-fbdev xserver-xorg-input-libinput xinit x11-xserver-utils xinput
+# The screen is driven through the framebuffer (fbdev), with evdev for touch.
+sudo apt-get install -y python3-venv python3-pip git curl unzip "$CHROMIUM" \
+  xserver-xorg xserver-xorg-legacy xserver-xorg-video-fbdev xserver-xorg-input-libinput \
+  xserver-xorg-input-evdev xinput-calibrator xinit x11-xserver-utils xinput
 # For buttons; fine if unavailable.
 for pkg in python3-gpiozero python3-lgpio; do
   sudo apt-get install -y "$pkg" || echo "   (skipped $pkg)"
 done
+
+# ----------------------------------------------------------------- screen
+if [ "${SKIP_SCREEN:-0}" != 1 ]; then
+  step "Setting up the OSOYOO 3.5\" screen"
+  BOOT=/boot/firmware
+  [ -f "$BOOT/config.txt" ] || BOOT=/boot
+  CONFIG="$BOOT/config.txt"
+
+  # The driver: a device-tree overlay for the ILI9486 panel and ADS7846 touch chip.
+  if [ ! -f "$BOOT/overlays/osoyoo35b.dtbo" ]; then
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/osoyoo35b.zip" https://osoyoo.com/driver/osoyoo35b.zip
+    unzip -o -q "$tmp/osoyoo35b.zip" -d "$tmp"
+    sudo cp "$tmp/osoyoo35b.dtbo" "$BOOT/overlays/"
+    rm -rf "$tmp"
+  fi
+  # OSOYOO's guide copies it to /boot/overlays too; harmless where that exists.
+  if [ -d /boot/overlays ] && [ "$BOOT" != /boot ]; then
+    sudo cp "$BOOT/overlays/osoyoo35b.dtbo" /boot/overlays/
+  fi
+
+  # config.txt: turn off KMS (the screen needs the old framebuffer) and add the screen.
+  if ! grep -q "^dtoverlay=osoyoo35b" "$CONFIG"; then
+    [ -f "$CONFIG.before-tubedisplay" ] || sudo cp "$CONFIG" "$CONFIG.before-tubedisplay"
+    sudo sed -i -E 's/^(dtoverlay=vc4-f?kms-v3d.*)$/#\1/; s/^(display_auto_detect=1)$/#\1/' "$CONFIG"
+    sudo tee -a "$CONFIG" >/dev/null <<'EOF'
+
+[all]
+# ========== SPI Screen Configuration (OSOYOO 3.5", added by TubeDisplay) ==========
+gpu_mem=64
+display_auto_detect=0
+disable_fw_kms_setup=1
+max_framebuffers=2
+dtparam=spi=on
+dtoverlay=osoyoo35b:speed=20000000
+hdmi_force_hotplug=1
+max_usb_current=1
+hdmi_group=2
+hdmi_mode=1
+hdmi_mode=87
+hdmi_cvt 480 320 60 6 0 0 0
+hdmi_drive=2
+display_rotate=2
+EOF
+    echo "   Updated $CONFIG (backup: $CONFIG.before-tubedisplay)"
+  fi
+
+  # X11 on the screen's framebuffer (/dev/fb1), started from the console.
+  sudo tee /etc/X11/Xwrapper.config >/dev/null <<'EOF'
+allowed_users=anybody
+needs_root_rights=yes
+EOF
+  if [ -f /usr/share/X11/xorg.conf.d/20-noglamor.conf ]; then
+    sudo mv /usr/share/X11/xorg.conf.d/20-noglamor.conf /usr/share/X11/xorg.conf.d/20-noglamor.conf.bak
+  fi
+  sudo rm -f /usr/share/X11/xorg.conf.d/99-fbturbo.conf
+  sudo mkdir -p /etc/X11/xorg.conf.d
+  sudo tee /etc/X11/xorg.conf.d/99-fbdev.conf >/dev/null <<'EOF'
+Section "ServerLayout"
+    Identifier "SPI Layout"
+    Screen "SPI Screen"
+EndSection
+
+Section "Device"
+    Identifier "SPI Display"
+    Driver "fbdev"
+    Option "fbdev" "/dev/fb1"
+    Option "ShadowFB" "on"
+EndSection
+
+Section "Monitor"
+    Identifier "SPI Monitor"
+EndSection
+
+Section "Screen"
+    Identifier "SPI Screen"
+    Monitor "SPI Monitor"
+    Device "SPI Display"
+    DefaultDepth 16
+    SubSection "Display"
+        Depth 16
+        Modes "480x320"
+        Virtual 480 320
+    EndSubSection
+EndSection
+EOF
+
+  # Touch: use evdev (not libinput) for the touch chip, with OSOYOO's calibration.
+  if [ -f /usr/share/X11/xorg.conf.d/10-evdev.conf ]; then
+    sudo cp -f /usr/share/X11/xorg.conf.d/10-evdev.conf /usr/share/X11/xorg.conf.d/45-evdev.conf
+  fi
+  # Keep a calibration you have made with xinput_calibrator (see docs/PI-SETUP.md).
+  if ! grep -q "# tubedisplay: calibrated" /usr/share/X11/xorg.conf.d/99-calibration.conf 2>/dev/null; then
+    sudo tee /usr/share/X11/xorg.conf.d/99-calibration.conf >/dev/null <<'EOF'
+Section "InputClass"
+    Identifier "calibration"
+    MatchProduct "ADS7846 Touchscreen"
+    Option "Calibration" "241 3854 3885 240"
+    Option "SwapAxes" "1"
+EndSection
+EOF
+  fi
+fi
 
 # ------------------------------------------------------------- python app
 step "Installing TubeDisplay into $REPO/.venv"
@@ -79,17 +186,24 @@ cat >"$HOME/.xinitrc" <<EOF
 xset s off
 xset s noblank
 xset -dpms
-exec "$KIOSK" --force-device-scale-factor=1
+# The screen is 480x320. With no window manager, Chromium needs to be told
+# where its window goes and how big it is.
+exec "$KIOSK" --force-device-scale-factor=1 --window-position=0,0 --window-size=480,320
 EOF
 # Start X on the Pi's own screen (tty1) after login; SSH logins are unaffected.
 PROFILE="$HOME/.profile"
 [ -f "$HOME/.bash_profile" ] && PROFILE="$HOME/.bash_profile"
+if grep -qE "^[^#]*startx" "$PROFILE" 2>/dev/null && ! grep -qF "# tubedisplay-kiosk" "$PROFILE"; then
+  echo "   Note: $PROFILE already runs startx (e.g. from OSOYOO's guide). Remove those lines," >&2
+  echo "   or X will be started twice." >&2
+fi
 if ! grep -qF "# tubedisplay-kiosk" "$PROFILE" 2>/dev/null; then
   cat >>"$PROFILE" <<'EOF'
 
 # tubedisplay-kiosk: start the display when logging in on the Pi's own screen
 if [ -z "${DISPLAY:-}" ] && [ "$(tty)" = /dev/tty1 ]; then
-  startx -- -nocursor
+  export FRAMEBUFFER=/dev/fb1
+  startx -- -nocursor 2>/tmp/xorg_errors
 fi
 EOF
 fi
@@ -115,4 +229,5 @@ Useful commands:
     systemctl status tubedisplay           # is the backend running?
     journalctl -u tubedisplay -f           # its log
     sudo systemctl restart tubedisplay     # after editing config.yaml or .env
+    cat /tmp/xorg_errors                   # if the screen stays white or blank
 EOF

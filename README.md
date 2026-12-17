@@ -1,13 +1,14 @@
 # TubeDisplay
 
-A home TfL departures display for a **Raspberry Pi with a 3.2" 320×240 screen**. A Python
+A home TfL departures display for a **Raspberry Pi 3B with an OSOYOO 3.5" 480×320 touch
+screen**. A Python
 backend polls the [TfL Unified API](https://api.tfl.gov.uk), and a full-screen web page
 shows the next train with a big countdown, the trains after it, and a scrolling ticker of
-line disruptions. Control it by touch or with the screen's side keys.
+line disruptions. Control it by touch (or optional buttons).
 See [docs/HARDWARE.md](docs/HARDWARE.md) for what to buy and
-[docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md) to set it up.
+[docs/PI-SETUP.md](docs/PI-SETUP.md) to set it up.
 
-![The display at 320×240](docs/screenshots/display-320x240.png)
+![The display at 480×320](docs/screenshots/display-480x320.png)
 
 The JSON API can also drive other displays (e-ink, LED matrix, microcontrollers).
 
@@ -37,7 +38,7 @@ Open <http://127.0.0.1:8000/display> for the display UI. Interactive API docs ar
 python -m tubedisplay.preview --watch 30
 ```
 
-On a computer the page shows the same 320×240 layout, scaled up to fit the window.
+On a computer the page shows the same 480×320 layout, scaled up to fit the window.
 
 ### Display options
 
@@ -52,7 +53,7 @@ Add these to the `/display` URL, e.g. `/display?kiosk=1`:
 colour for the next train, the trains after it, and the ticker at the bottom. Tap the card
 for the next train, a list row to show that train, the station name for the next station,
 and the line chip to filter by line. Keyboard: ← → trains, ↑ ↓ stations, Enter for line.
-The screen's side keys are set up in [docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md).
+Optional GPIO buttons are described in [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Configuration
 
@@ -119,9 +120,9 @@ countdown, so they stay correct even if the device's clock is wrong.
 
 ## Running on a Raspberry Pi
 
-Follow [docs/PI-3B-SMALL-SCREEN.md](docs/PI-3B-SMALL-SCREEN.md): it covers attaching the
-screen, its driver, and `deploy/install-pi.sh`, which installs TubeDisplay, starts the
-backend at boot and opens the display full screen.
+Follow [docs/PI-SETUP.md](docs/PI-SETUP.md): it covers the SD card, attaching the screen,
+and `deploy/install-pi.sh`, which sets up the screen's driver, installs TubeDisplay, starts
+the backend at boot and opens the display full screen.
 
 ## Development
 
@@ -145,6 +146,6 @@ tubedisplay/
   buttons.py     Raspberry Pi GPIO buttons
   preview.py     terminal preview client
   static/        display UI (HTML/CSS/JS, bundled DotGothic16 font, SIL OFL)
-deploy/          systemd unit and Chromium kiosk launcher
+deploy/          Pi installer (screen driver, service, kiosk) and Chromium launcher
 docs/            hardware and Pi setup guides
 ```

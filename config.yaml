@@ -34,17 +34,15 @@ stations:
   - name: Canary Wharf
     lines: [jubilee, dlr, elizabeth]
 
-# Buttons (Raspberry Pi only): map an action to the BCM GPIO pin it is wired to.
+# Buttons (optional, Raspberry Pi only): the touchscreen does everything, but
+# you can add push buttons on the GPIO pins the screen leaves free (see
+# docs/HARDWARE.md). Map an action to the BCM GPIO number it is wired to.
 # Actions: page-next, page-prev, station-next, station-prev, line-next, line-prev
 # Holding a button for button_hold_time seconds does the opposite action.
-#
-# The Waveshare 3.2inch RPi LCD (B)'s three side keys are already wired to the
-# pins below. Remove the "# " from these four lines to use them:
+# Remove the "# " from these lines to use them:
 # buttons:
-#   station-next: 18   # KEY1, pin 12 (hold = previous station)
-#   page-next: 23      # KEY2, pin 16 (hold = previous train)
-#   line-next: 24      # KEY3, pin 18 (hold = previous line)
-#
-# Extra buttons on the free pins (see docs/HARDWARE.md) go in the same block, e.g.
 #   page-prev: 5       # pin 29
+#   page-next: 6       # pin 31
+#   station-next: 13   # pin 33 (hold = previous station)
+#   line-next: 19      # pin 35 (hold = previous line)
 # button_hold_time: 1.0

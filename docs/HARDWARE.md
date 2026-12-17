@@ -1,44 +1,46 @@
 # Hardware guide
 
-TubeDisplay is made for a **3.2" 320×240 screen on a Raspberry Pi**. Setting it up step
-by step: [PI-3B-SMALL-SCREEN.md](PI-3B-SMALL-SCREEN.md).
+TubeDisplay is made for the **OSOYOO 3.5" 480×320 touch screen on a Raspberry Pi 3B**.
+Setting it up step by step: [PI-SETUP.md](PI-SETUP.md).
 
 ## What to buy
 
 | Part | Pick | Notes |
 | --- | --- | --- |
-| Computer | Raspberry Pi 3B (or 3B+, 4, 5) | 1GB is enough. The browser starts slowly on a 3B, then runs fine. |
-| Screen | **Waveshare 3.2inch RPi LCD (B)**, 320×240, resistive touch | Plugs straight onto the GPIO header. Has three side keys TubeDisplay uses. |
+| Computer | Raspberry Pi 3B (or 3B+) | 1GB is enough. The browser starts slowly on a 3B, then runs fine. |
+| Screen | **OSOYOO 3.5" 480×320 SPI touch screen** (model 2022013800) | Plugs straight onto the GPIO header (pins 1–26). Resistive touch, no side keys. |
 | Power | Official 5V 2.5A micro-USB supply (Pi 3B) | A weak phone charger causes freezes and SD-card corruption. |
 | Storage | 16–32GB microSD (A1) | |
 
-> Don't confuse the screen with the **3.2inch 320x240 Touch LCD (D)**: that one is a
-> parallel-bus module for microcontrollers and isn't practical to use with a Pi.
-
 Things to know:
 
-- **Setup is manual on current Raspberry Pi OS.** Waveshare's one-step `LCD32-show`
-  script is for older releases; the guide follows their
-  [manual configuration](https://www.waveshare.com/wiki/3.2inch_RPi_LCD_(B)_Manual_Configuration)
-  (a device-tree overlay plus `fbcp`, which copies the HDMI picture onto the small screen).
+- **Setup:** `deploy/install-pi.sh` follows OSOYOO's own instructions for the Pi 3 on
+  current Raspberry Pi OS ([osoyoo.com/?p=60956](https://osoyoo.com/?p=60956)): a
+  device-tree overlay (`osoyoo35b`) for the screen's ILI9486 panel and ADS7846 touch chip,
+  with the KMS graphics driver turned off and X11 drawing straight to the screen
+  (`/dev/fb1`). The older one-step `LCD35-show` scripts are for releases before Bookworm:
+  don't use them.
+- **Speed:** the screen is fed over SPI, about 20 frames a second at most. Fine for
+  TubeDisplay, which only changes a few small areas at a time.
 - **Touch** is resistive: it needs a firm press, and a fingernail works well.
+- **HDMI:** the Pi's HDMI port still works, but X11 uses only the small screen.
 
 ## Controls
 
-| Action | Touch | Side key | Keyboard / USB keypad | Button action |
-| --- | --- | --- | --- | --- |
-| Next train | Tap the big card | KEY2 (hold: previous) | → (← previous) | `page-next` / `page-prev` |
-| Show a later train | Tap it in the list | | | |
-| Next station | Tap the station name | KEY1 (hold: previous) | ↓ (↑ previous) | `station-next` / `station-prev` |
-| Next line filter | Tap the line chip | KEY3 (hold: previous) | Enter | `line-next` / `line-prev` |
+| Action | Touch | Keyboard / USB keypad | Button action |
+| --- | --- | --- | --- |
+| Next train | Tap the big card | → (← previous) | `page-next` / `page-prev` |
+| Show a later train | Tap it in the list | | |
+| Next station | Tap the station name | ↓ (↑ previous) | `station-next` / `station-prev` |
+| Next line filter | Tap the line chip | Enter | `line-next` / `line-prev` |
 
-The side keys work once their block in `config.yaml` is uncommented (see the guide,
-step 7). After 30 seconds without a press the card goes back to the next train.
+After 30 seconds without a press the card goes back to the next train.
 
 ## Extra buttons (optional)
 
-The screen covers only pins 1–26 of the Pi's 40-pin header, so pins 27–40 are free for
-bigger buttons, e.g. in a box under the screen.
+The touch screen does everything, but physical buttons are handy on a shelf. The screen
+covers only pins 1–26 of the Pi's 40-pin header, so pins 27–40 are free for buttons, e.g.
+in a box under the screen. Reach them from the side of the screen, by the USB ports.
 
 ### Parts (~£10)
 
@@ -63,8 +65,8 @@ Pi 40-pin header (outer row, bottom end)       button
   pin 39  GND    ───────────────────────────────────────────────┘ (shared ground)
 ```
 
-Then add them to the `buttons:` block in `config.yaml`, alongside the side keys if you use
-them (each pin can be used once):
+Then uncomment the `buttons:` block in `config.yaml` (remove the `# ` from each line) and
+run `sudo systemctl restart tubedisplay`:
 
 ```yaml
 buttons:

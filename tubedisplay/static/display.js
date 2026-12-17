@@ -1,4 +1,4 @@
-// TubeDisplay front end for a 3.2" 320×240 screen. Polls /api/display,
+// TubeDisplay front end for the OSOYOO 3.5" 480×320 screen. Polls /api/display,
 // listens to /api/events for button presses, and shows the next train, the
 // trains after it, and a ticker of line disruptions.
 //
@@ -34,7 +34,7 @@ function el(tag, cls, text) {
 
 // Size of --u in pixels (must match the CSS).
 function unitPx() {
-  return Math.min(window.innerWidth / 100, window.innerHeight / 75);
+  return Math.min(window.innerWidth / 100, window.innerHeight / 66.667);
 }
 
 function lineLabel(arrival) {
@@ -162,7 +162,7 @@ function renderTicker() {
   void track.offsetWidth;
   // Move in whole steps of about 2 screen pixels, like the columns of an LED
   // sign: it looks right, and the browser draws far fewer frames.
-  const steps = Math.max(1, Math.round(distance / (2 * unitPx() / 3.2)));
+  const steps = Math.max(1, Math.round(distance / (2 * unitPx() / 4.8)));
   track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) infinite`;
 }
 
