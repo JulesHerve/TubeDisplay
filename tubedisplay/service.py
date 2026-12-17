@@ -90,11 +90,17 @@ class Favourite:
     permanent_error: bool = False
 
 
+# Tags TfL tacks onto some names: "Paddington (H&C Line)-Underground",
+# "Cambridge Heath (London)".
+_NAME_TAGS = re.compile(r"(?:-Underground|\s\(London\))$")
+
+
 def clean_station_name(name: str) -> str:
     for suffix in _NAME_SUFFIXES:
         if name.endswith(suffix):
-            return name[: -len(suffix)]
-    return name
+            name = name[: -len(suffix)]
+            break
+    return _NAME_TAGS.sub("", name).strip()
 
 
 def _clean_text(text: str | None) -> str | None:

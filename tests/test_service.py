@@ -349,3 +349,12 @@ def test_button_config_validation():
         Settings(buttons={"launch": 6})
     with pytest.raises(ValidationError):
         Settings(buttons={"page-next": 6, "page-prev": 6})
+
+
+def test_clean_station_name():
+    from tubedisplay.service import clean_station_name
+
+    assert clean_station_name("Oxford Circus Underground Station") == "Oxford Circus"
+    assert clean_station_name("Paddington (H&C Line)-Underground") == "Paddington (H&C Line)"
+    assert clean_station_name("Cambridge Heath (London) Rail Station") == "Cambridge Heath"
+    assert clean_station_name("Edgware Road (Circle Line)") == "Edgware Road (Circle Line)"
