@@ -193,9 +193,12 @@ EOF
 # Start X on the Pi's own screen (tty1) after login; SSH logins are unaffected.
 PROFILE="$HOME/.profile"
 [ -f "$HOME/.bash_profile" ] && PROFILE="$HOME/.bash_profile"
+# Another startx line (e.g. from OSOYOO's guide) would start X without the display, and
+# stop ours from running: comment it out, keeping a backup.
 if grep -qE "^[^#]*startx" "$PROFILE" 2>/dev/null && ! grep -qF "# tubedisplay-kiosk" "$PROFILE"; then
-  echo "   Note: $PROFILE already runs startx (e.g. from OSOYOO's guide). Remove those lines," >&2
-  echo "   or X will be started twice." >&2
+  cp "$PROFILE" "$PROFILE.before-tubedisplay"
+  sed -i -E '/startx/ s/^([^#])/# \1/' "$PROFILE"
+  echo "   Commented out the existing startx line in $PROFILE (backup: $PROFILE.before-tubedisplay)"
 fi
 if ! grep -qF "# tubedisplay-kiosk" "$PROFILE" 2>/dev/null; then
   cat >>"$PROFILE" <<'EOF'
