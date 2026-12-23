@@ -56,7 +56,8 @@ if [ "${SKIP_SCREEN:-0}" != 1 ]; then
     rm -rf "$tmp"
   fi
   # OSOYOO's guide copies it to /boot/overlays too; harmless where that exists.
-  if [ -d /boot/overlays ] && [ "$BOOT" != /boot ]; then
+  # (On some systems the two are the same folder.)
+  if [ -d /boot/overlays ] && [ ! "$BOOT/overlays/osoyoo35b.dtbo" -ef /boot/overlays/osoyoo35b.dtbo ]; then
     sudo cp "$BOOT/overlays/osoyoo35b.dtbo" /boot/overlays/
   fi
 
