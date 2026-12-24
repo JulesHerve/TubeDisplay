@@ -10,3 +10,5 @@ dist/
 # Secrets and runtime state
 .env
 state.json
+settings.json
+*.json.tmp

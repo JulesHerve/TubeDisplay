@@ -1,7 +1,7 @@
 # Setting up a Pi 3B with the OSOYOO 3.5" screen
 
 Step by step, from an empty microSD card to a working display. It takes about an hour,
-mostly waiting for installs. Steps 1 to 4 are one-off Pi setup; steps 5 to 9 set up
+mostly waiting for installs. Steps 1 to 4 are one-off Pi setup; steps 5 to 10 set up
 TubeDisplay (including the screen's driver, which the install script does for you).
 
 **You need:** Raspberry Pi 3B · **OSOYOO 3.5" 480×320 SPI touch screen** (model 2022013800) ·
@@ -102,14 +102,7 @@ uploaded to GitHub.
 
 ## 7. Choose your stations
 
-On the Pi:
-
-```bash
-nano ~/TubeDisplay/config.yaml
-```
-
-Under `stations:`, list your stations (see the README for finding IDs; the station name
-also works, e.g. `- name: Highbury & Islington`). Save with Ctrl+O, Enter, Ctrl+X.
+Nothing to do yet: you'll add them from your phone once it's running (step 10).
 
 ## 8. Install TubeDisplay and the screen driver
 
@@ -130,7 +123,8 @@ It takes 10–20 minutes on a Pi 3B. It:
    - points X11 at the screen (`/dev/fb1`, 16-bit colour, 480×320) and sets up touch with
      OSOYOO's calibration;
 3. installs TubeDisplay and starts its backend at boot (the `tubedisplay` service);
-4. sets the Pi to log in by itself on the screen and open the display full screen.
+4. lets TubeDisplay change the Wi-Fi, so you can do that from your phone;
+5. sets the Pi to log in by itself on the screen and open the display full screen.
 
 After the reboot the display appears about a minute after power-on. Until the browser
 starts, the screen may stay white or blank: the Pi's text console goes to the HDMI port,
@@ -140,7 +134,7 @@ not to this screen.
 
 Tap the card for the next train, a row to show that train, the station name for the next
 station, and the line chip to filter by line. After 30 seconds the card goes back to the
-next train. The touch is resistive, so press firmly (a fingernail works well).
+next train. **Hold** a train for half a second to see its next stops. The touch is resistive, so press firmly (a fingernail works well).
 
 If taps land in the wrong place, calibrate. Over SSH:
 
@@ -157,6 +151,17 @@ sudo nano /usr/share/X11/xorg.conf.d/99-calibration.conf
 
 Replace its contents with the printed block, add the line `# tubedisplay: calibrated` at the
 top (so re-running the installer keeps your calibration), save, and `sudo reboot`.
+
+## 10. Add your stations from your phone
+
+On a phone on the same Wi-Fi, open `http://` + the Pi's IP address + `:8000/settings`, e.g.
+`http://192.168.0.130:8000/settings` (the installer prints it; `hostname -I` shows the address).
+Under **Stations**, search for each station and tap **Add**. Under **Set-up**, enter your
+postcode for walking times and the weather. Add the page to your home screen to keep it handy.
+
+**Moving house, or a new router?** After two minutes with no network, the screen shows a Wi-Fi
+name, a password and an address. Join that Wi-Fi on your phone, open the address, and pick your
+new network. If your phone says there's no internet, choose to stay connected.
 
 ## Later
 
@@ -176,6 +181,7 @@ top (so re-running the installer keeps your calibration), save, and `sudo reboot
 | Picture flickers, has stripes, or the Pi is unstable | Lower the screen's speed: in `/boot/firmware/config.txt` change `speed=20000000` to `speed=16000000`, then reboot |
 | Picture upside down (or you want it turned round) | See "Turning the screen upside down" below |
 | Taps land in the wrong place | Step 9 |
+| The phone page won't open | Check the phone is on the same Wi-Fi (not a guest network or mobile data), and use `http://`, not `https://` |
 | Lightning bolt icon or random freezes | The power supply is too weak: use a 5V 2.5A supply |
 
 Checks for a white screen, over SSH:

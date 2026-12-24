@@ -94,3 +94,38 @@ def test_input_endpoint(api):
     assert api.get("/api/selection").json()["favourite_index"] == 1
     assert api.post("/api/input/page-next").status_code == 204
     assert api.post("/api/input/explode").status_code == 400
+
+
+def test_settings_page_and_stations(api, settings):
+    assert "settings.js" in api.get("/settings").text
+    assert api.get("/static/settings.js").status_code == 200
+    data = api.get("/api/settings").json()
+    assert data["home"] is None and [s["label"] for s in data["stations"]][:2] == ["Stratford", "Stratford Tube"]
+    assert len(data["stations"][1]["all_lines"]) > 1 and data["stations"][1]["lines"] == ["jubilee"]
+    r = api.put("/api/settings/stations", json=[{"id": "HUBSRA", "label": "Work"}])
+    assert [s["label"] for s in r.json()["stations"]] == ["Work"]
+    assert api.get("/api/display").json()["selection"]["station"]["name"] == "Work"
+    assert api.put("/api/settings/stations", json=[{"id": "NOPE"}]).status_code == 404
+    assert api.put("/api/settings/stations", json=[{}]).status_code == 422
+    assert api.put("/api/settings/home", json={"postcode": "nope"}).status_code == 400
+    assert api.delete("/api/settings/home").json()["home"] is None
+
+
+def test_train_stops_endpoint(api):
+    train = api.get("/api/display").json()["arrivals"]["arrivals"][0]
+    assert api.get(f"/api/trains/{train['id']}/stops").json()["stops"] == []
+    assert api.get("/api/trains/gone/stops").status_code == 404
+
+
+def test_wifi_is_off_unless_asked_for(api):
+    assert api.get("/api/wifi").json()["available"] is False
+    assert api.get("/api/wifi/networks").json() == []
+    assert api.post("/api/wifi/connect", json={"ssid": "x", "password": "password1"}).status_code == 400
+    assert api.get("/api/display").json()["wifi"] is None
+
+
+def test_other_websites_cannot_change_anything(api):
+    evil = {"Origin": "http://evil.example"}
+    assert api.post("/api/input/station-next", headers=evil).status_code == 403
+    assert api.put("/api/settings/stations", json=[], headers=evil).status_code == 403
+    assert api.post("/api/input/station-next", headers={"Origin": "http://testserver"}).status_code == 204

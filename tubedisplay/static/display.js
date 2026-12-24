@@ -1,6 +1,7 @@
 // TubeDisplay front end for the OSOYOO 3.5" 480×320 screen. Polls /api/display,
 // listens to /api/events for button presses, and shows the next train, the
-// trains after it, and a ticker of line disruptions.
+// trains after it, and a ticker of line disruptions. Holding a finger on a
+// train shows its next stops.
 //
 // URL options:  ?poll=5   seconds between refreshes (the backend only asks
 //                         TfL every 30s; this just keeps countdowns current)
@@ -12,6 +13,9 @@ const POLL_MS = Math.max(2, +params.get("poll") || 5) * 1000;
 const FETCH = 6; // departures to fetch: the card pages through all of them
 const IDLE_RESET_MS = 30000; // go back to the first train after this long
 const TICKER_SPEED = 12; // --u per second
+const HOLD_MS = 550;
+const STRIP_MS = 6000; // swap between the info strip and last-train warnings
+const STOPS_PER_PAGE = 7;
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
 
@@ -45,6 +49,26 @@ function lineLabel(arrival) {
 
 function cleanLocation(text) {
   return (text || "").replace(/\s+platform\s+\S+$/i, "").trim();
+}
+
+const ICONS = {
+  walk: "M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6c-.5-.8-1.4-1.2-2.3-.9L6 8.3V13h2V9.6l1.8-.7Z",
+  crowd: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm0 1.5c-3.3 0-6.5 1.700-6.5 4.5v3h13v-3c0-2.8-3.200-4.5-6.5-4.5ZM4.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm15 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 12.5c-2.2.2-4 1.5-4 3.5v2h3.5v-1.5c0-1.5.6-2.900 1.700-4Zm16 0-1.200 0c1.100 1.100 1.700 2.5 1.700 4V18H24v-2c0-2-1.8-3.3-4-3.5Z",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+// "Westbound" from "Westbound - Platform 13", when the number is shown elsewhere.
+function platformSide(arrival) {
+  if (!arrival.platform || /unknown/i.test(arrival.platform)) return "";
+  return arrival.platform_number ? arrival.platform.replace(/(\s*-\s*)?(platform\s+)?\w+$/i, "") : arrival.platform;
 }
 
 function when(item) {
@@ -98,11 +122,13 @@ function render(animate = false) {
     count.textContent = arrival.due ? "DUE" : String(arrival.minutes);
     count.classList.toggle("word", arrival.due);
     $("unit").textContent = arrival.due ? "" : "MIN";
-    const location = cleanLocation(arrival.current_location) || arrival.platform || "";
+    const location = cleanLocation(arrival.current_location) || platformSide(arrival);
+    $("platform").textContent = arrival.platform_number ? `PLAT ${arrival.platform_number}` : "";
     $("loc").textContent = data.arrivals.stale ? "DATA DELAYED" : location;
   } else {
     $("tag").textContent = selection.line ? `${selection.line.name} only` : "NO TRAINS";
-    dest.textContent = data.arrivals_error ? "UNAVAILABLE" : "NO DEPARTURES";
+    dest.textContent = !selection.station ? "ADD A STATION" : data.arrivals_error ? "UNAVAILABLE" : "NO DEPARTURES";
+    $("platform").textContent = "";
     count.textContent = "";
     $("unit").textContent = "";
     $("loc").textContent = data.arrivals_error || "";
@@ -119,7 +145,9 @@ function render(animate = false) {
     if (index === page) return;
     const row = el("li");
     row.style.setProperty("--row", a.colour);
+    row.dataset.index = index;
     row.append(el("span", "time", when(a)), el("span", "row-dest", a.destination));
+    if (a.platform_number) row.append(el("span", "row-platform", `P${a.platform_number}`));
     row.onclick = () => { page = index; lastInteraction = Date.now(); render(true); };
     rows.push(row);
   });
@@ -131,21 +159,53 @@ function render(animate = false) {
     void card.offsetWidth; // restart the animation
     card.classList.add("flip");
   }
+  renderStrip();
   renderTicker();
+  renderWifi();
+}
+
+// Walk, crowding and weather. In the hour before a last train it takes turns
+// with a warning about it.
+function renderStrip() {
+  const strip = $("strip");
+  const info = data?.info || {};
+  const warnings = info.last_trains || [];
+  const items = [];
+  if (info.walk_minutes != null) items.push(["walk", `${Math.max(1, info.walk_minutes)} MIN`]);
+  if (info.crowding) items.push(["crowd", info.crowding.level]);
+  if (info.weather) items.push([null, `${info.weather.temperature}° ${info.weather.next || info.weather.now}`]);
+  const turns = warnings.length + (items.length ? 1 : 0);
+  const turn = turns ? Math.floor(Date.now() / STRIP_MS) % turns : 0;
+  const warning = warnings[items.length ? turn - 1 : turn];
+  strip.classList.toggle("last", Boolean(warning));
+  if (warning) {
+    strip.style.setProperty("--row", warning.colour);
+    strip.replaceChildren(
+      el("span", null, "LAST TRAIN"), el("span", "where", warning.destination), el("span", null, warning.time));
+  } else {
+    strip.replaceChildren(...items.map(([name, text]) => {
+      const item = el("span");
+      if (name) item.append(icon(name));
+      item.append(text);
+      return item;
+    }));
+  }
 }
 
 function tickerMessage() {
   if (offline) return "CONNECTION LOST · RETRYING";
   const status = data?.status;
   if (!status) return "LINE STATUS UNAVAILABLE";
-  const problems = status.lines.filter((l) => l.category !== "good");
-  if (!problems.length) return "GOOD SERVICE ON ALL LINES";
-  return problems
+  const messages = status.lines
+    .filter((l) => l.category !== "good")
     .map((l) => {
       const reason = (l.reason || "").replace(/^[^:]{1,40}:\s*/, "");
       return `${l.name.toUpperCase()}: ${reason || l.status}`;
-    })
-    .join("   ·   ");
+    });
+  if (!messages.length) messages.push("GOOD SERVICE ON ALL LINES");
+  // Closures in the coming week on this station's lines.
+  for (const closure of data.info?.planned || []) messages.push(`COMING UP: ${closure.text}`);
+  return messages.join("   ·   ");
 }
 
 // The ticker is rebuilt only when its text changes; otherwise the running
@@ -164,6 +224,111 @@ function renderTicker() {
   // sign: it looks right, and the browser draws far fewer frames.
   const steps = Math.max(1, Math.round(distance / (2 * unitPx() / 4.8)));
   track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) infinite`;
+}
+
+// ----------------------------------------------------------------- overlay
+
+let stops = null; // {train, page} while a train's next stops are showing
+
+function closeOverlay() {
+  stops = null;
+  $("overlay").hidden = true;
+}
+
+async function openStops(arrival) {
+  const mine = { arrival, train: null, error: "", page: 0 };
+  stops = mine;
+  lastInteraction = Date.now();
+  renderStops();
+  try {
+    const r = await fetch(`/api/trains/${encodeURIComponent(arrival.id)}/stops`);
+    if (r.status === 404) throw new Error("THIS TRAIN HAS LEFT THE BOARD");
+    if (!r.ok) throw new Error("COULDN'T REACH TFL");
+    mine.train = await r.json();
+    if (!mine.train.stops.length) mine.error = "TFL HASN'T GIVEN STOPS FOR THIS TRAIN";
+  } catch (error) {
+    mine.error = error instanceof TypeError ? "COULDN'T LOAD THE STOPS" : error.message;
+  }
+  if (stops === mine) renderStops();
+}
+
+function renderStops() {
+  const { arrival, train, error, page: at } = stops;
+  const overlay = $("overlay");
+  overlay.style.setProperty("--row", arrival.colour);
+  overlay.style.setProperty("--on-row", arrival.text_colour);
+  const header = el("header");
+  header.append(el("b", null, arrival.destination), el("span", null, when(arrival)));
+  const all = train?.stops || [];
+  let body;
+  if (error || !train) {
+    body = el("div", "message");
+    body.append(el("p", null, error || "LOADING STOPS"));
+  } else {
+    body = el("ol", "stops");
+    for (const stop of all.slice(at * STOPS_PER_PAGE, (at + 1) * STOPS_PER_PAGE)) {
+      const row = el("li");
+      row.append(el("time", null, stop.time), el("span", null, stop.name), el("em", null, `${stop.minutes} MIN`));
+      body.append(row);
+    }
+  }
+  const pages = Math.ceil(all.length / STOPS_PER_PAGE);
+  const footer = el("footer");
+  footer.append(el("span", null, at + 1 < pages ? "TAP FOR MORE STOPS" : "TAP TO CLOSE"));
+  if (pages > 1) footer.append(el("span", null, `${at + 1}/${pages}`));
+  overlay.replaceChildren(header, body, footer);
+  overlay.hidden = false;
+}
+
+$("overlay").onclick = () => {
+  if (!stops) return; // Wi-Fi set-up stays until it is done
+  lastInteraction = Date.now();
+  if ((stops.page + 1) * STOPS_PER_PAGE < (stops.train?.stops.length || 0)) {
+    stops.page += 1;
+    renderStops();
+  } else {
+    closeOverlay();
+  }
+};
+
+let wifiShown = "";
+
+function renderWifi() {
+  const wifi = data.wifi;
+  const key = wifi ? JSON.stringify(wifi) : "";
+  if (key === wifiShown) return;
+  wifiShown = key;
+  if (!wifi) return closeOverlay();
+  stops = null;
+  const line = (text, exact) => {
+    const p = el("p", null, text);
+    if (exact) p.append(el("strong", null, exact));
+    return p;
+  };
+  const body = el("div", "message");
+  if (wifi.error) {
+    const p = line(wifi.error);
+    p.className = "error";
+    body.append(p);
+  }
+  if (wifi.mode === "hotspot") {
+    body.append(
+      line("1. Join this Wi-Fi on your phone", wifi.hotspot_ssid),
+      line("Password", wifi.hotspot_password),
+      line("2. Then open in its browser", wifi.setup_url.replace("http://", "")));
+  } else if (wifi.mode === "connecting") {
+    body.append(line("Connecting to", wifi.ssid));
+  } else if (!wifi.error) {
+    body.append(line("Connected to", wifi.ssid || "the network"));
+    if (wifi.setup_url) body.append(line("Settings page", wifi.setup_url.replace("http://", "")));
+  }
+  const header = el("header");
+  header.append(el("b", null, "Wi-Fi set-up"));
+  const overlay = $("overlay");
+  overlay.style.setProperty("--row", "#ffb52e");
+  overlay.style.setProperty("--on-row", "#000");
+  overlay.replaceChildren(header, body);
+  overlay.hidden = false;
 }
 
 // ------------------------------------------------------------------ network
@@ -188,7 +353,10 @@ async function load() {
     offline = true;
   }
   loading = false;
-  if (Date.now() - lastInteraction > IDLE_RESET_MS) page = 0;
+  if (Date.now() - lastInteraction > IDLE_RESET_MS) {
+    page = 0;
+    if (stops) closeOverlay();
+  }
   if (data) render();
   else renderTicker();
   if (again) load(); // e.g. the station changed mid-request
@@ -203,7 +371,7 @@ function listen() {
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === "page") step(event.step);
-    if (event.type === "selection") { page = 0; load(); }
+    if (event.type === "selection") { page = 0; if (stops) closeOverlay(); load(); }
   };
 }
 
@@ -212,6 +380,37 @@ function listen() {
 $("station").onclick = () => press("station-next");
 $("filter").onclick = () => press("line-next");
 $("next").onclick = () => step(1);
+
+// Hold a finger on a train for its next stops. The list is redrawn every few
+// seconds, so this follows the finger, not the element under it.
+let hold = null;
+let held = false;
+
+document.addEventListener("pointerdown", (e) => {
+  held = false;
+  cancelHold();
+  const row = e.target.closest(".list li");
+  const index = row ? +row.dataset.index : e.target.closest("#next") ? page : -1;
+  const arrival = data?.arrivals?.arrivals?.[index];
+  if (!arrival) return;
+  hold = { x: e.clientX, y: e.clientY };
+  hold.timer = setTimeout(() => { hold = null; held = true; openStops(arrival); }, HOLD_MS);
+});
+
+function cancelHold() {
+  if (hold) clearTimeout(hold.timer);
+  hold = null;
+}
+
+document.addEventListener("pointerup", cancelHold);
+document.addEventListener("pointercancel", cancelHold);
+// A resistive screen jitters, so allow some movement.
+document.addEventListener("pointermove", (e) => {
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > unitPx() * 6) cancelHold();
+});
+// Lifting the finger after a hold isn't a tap.
+document.addEventListener("click", (e) => { if (held) { held = false; e.stopPropagation(); } }, true);
+document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Keyboard: works with a USB keypad or macro pad as well.
 document.addEventListener("keydown", (e) => {
@@ -229,5 +428,18 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", () => { tickerText = ""; render(); });
+
+const clockFormat = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/London",
+});
+
+function tick() {
+  $("clock").textContent = clockFormat.format(new Date());
+  setTimeout(tick, 60000 - (Date.now() % 60000) + 20);
+}
+tick();
+
+// The strip alternates while there is a last train to warn about.
+setInterval(() => { if (data?.info?.last_trains?.length) renderStrip(); }, STRIP_MS);
 
 document.fonts.ready.then(() => { load(); listen(); });

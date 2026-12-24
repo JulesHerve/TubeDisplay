@@ -31,6 +31,7 @@ Things to know:
 | --- | --- | --- | --- |
 | Next train | Tap the big card | → (← previous) | `page-next` / `page-prev` |
 | Show a later train | Tap it in the list | | |
+| A train's next stops | Hold the card or a row for half a second | | |
 | Next station | Tap the station name | ↓ (↑ previous) | `station-next` / `station-prev` |
 | Next line filter | Tap the line chip | Enter | `line-next` / `line-prev` |
 

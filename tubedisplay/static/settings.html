@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141414">
+  <title>TubeDisplay</title>
+  <link rel="stylesheet" href="/static/settings.css">
+</head>
+<body>
+  <main>
+    <section id="tab-remote">
+      <div class="sign" id="sign">
+        <p id="sign-line">Showing now</p>
+        <h1 id="sign-station">Loading</h1>
+      </div>
+      <div class="pager">
+        <button type="button" data-press="page-prev">Earlier train</button>
+        <button type="button" data-press="page-next">Later train</button>
+      </div>
+      <h2>Line</h2>
+      <div class="chips" id="remote-lines"></div>
+      <h2>Station</h2>
+      <ul class="rows" id="remote-stations"></ul>
+    </section>
+
+    <section id="tab-stations" hidden>
+      <h1>Stations</h1>
+      <label for="search">Add a station</label>
+      <input id="search" type="search" placeholder="Station name" autocomplete="off" autocorrect="off" enterkeyhint="search">
+      <p class="note" id="search-note" role="status"></p>
+      <ul class="rows" id="results"></ul>
+      <h2>On the display</h2>
+      <ul class="rows" id="stations"></ul>
+    </section>
+
+    <section id="tab-setup" hidden>
+      <h1>Set-up</h1>
+      <form id="home-form">
+        <h2>Home</h2>
+        <p class="note">For walking times and the weather. It is saved on your display. TfL gets it to work out the walk, and the weather service gets your rough area.</p>
+        <label for="postcode">Postcode</label>
+        <div class="field">
+          <input id="postcode" autocomplete="postal-code" autocapitalize="characters" maxlength="9" required>
+          <button class="primary">Save</button>
+        </div>
+        <button type="button" class="quiet" id="home-remove" hidden>Remove postcode</button>
+        <p class="note" id="home-note" role="status"></p>
+      </form>
+      <div id="wifi">
+        <h2>Wi-Fi</h2>
+        <p class="note" id="wifi-note" role="status"></p>
+        <div id="wifi-controls" hidden>
+          <ul class="rows" id="networks"></ul>
+          <button type="button" id="wifi-scan">Look for networks</button>
+          <form id="wifi-form" hidden>
+            <label for="ssid">Network name</label>
+            <input id="ssid" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+            <label for="password">Password</label>
+            <input id="password" type="password" maxlength="64" autocomplete="off">
+            <label class="check"><input type="checkbox" id="show-password"> Show password</label>
+            <button class="primary">Connect the display</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button type="button" data-tab="remote" aria-current="page">Remote</button>
+    <button type="button" data-tab="stations">Stations</button>
+    <button type="button" data-tab="setup">Set-up</button>
+  </nav>
+  <div class="toast" id="toast" role="status" hidden><span></span><button type="button" hidden>Undo</button></div>
+  <script src="/static/settings.js"></script>
+</body>
+</html>

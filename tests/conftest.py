@@ -109,6 +109,7 @@ def clock() -> FakeClock:
 def settings(tmp_path) -> Settings:
     return Settings(
         state_file=tmp_path / "state.json",
+        user_file=tmp_path / "settings.json",
         stations=[
             StationConfig(id="HUBSRA", label="Stratford"),
             StationConfig(id="940GZZLUSTD", label="Stratford Tube", lines=["jubilee"]),

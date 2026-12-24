@@ -13,17 +13,25 @@
     <header class="head">
       <div class="station" id="station" role="button" title="Next station"></div>
       <div class="filter" id="filter" role="button" title="Change line"></div>
+      <div class="clock" id="clock"></div>
     </header>
 
+    <div class="strip" id="strip"></div>
+
     <article class="next" id="next" title="Next train">
-      <div class="info">
-        <div class="tag" id="tag"></div>
-        <div class="dest" id="dest">LOADING</div>
-        <div class="loc" id="loc"></div>
+      <div class="top">
+        <div class="info">
+          <div class="tag" id="tag"></div>
+          <div class="dest" id="dest">LOADING</div>
+        </div>
+        <div class="when">
+          <span class="count" id="count"></span>
+          <span class="unit" id="unit"></span>
+        </div>
       </div>
-      <div class="when">
-        <span class="count" id="count"></span>
-        <span class="unit" id="unit"></span>
+      <div class="bottom">
+        <div class="loc" id="loc"></div>
+        <div class="platform" id="platform"></div>
       </div>
     </article>
 
@@ -32,6 +40,9 @@
     <footer class="ticker">
       <div class="ticker-track" id="ticker-track"></div>
     </footer>
+
+    <!-- Covers the screen: a train's next stops, or Wi-Fi set-up. -->
+    <section class="overlay" id="overlay" hidden></section>
   </main>
   <script src="/static/display.js"></script>
 </body>

@@ -53,6 +53,32 @@ class TflClient:
         except ValueError as exc:
             raise TflError(f"TfL API returned invalid JSON for {path}") from exc
 
+    async def planned_statuses(self, modes: list[str], start: str, end: str) -> list[dict]:
+        """Line statuses for a range of dates (YYYY-MM-DD), including planned closures."""
+        return await self._get(
+            f"/Line/Mode/{','.join(modes)}/Status", startDate=start, endDate=end
+        )
+
+    async def journeys(self, origin: str, stop_id: str, walking: bool = False) -> dict:
+        """Journey Planner. `origin` is a postcode or "lat,lon". An unrecognised
+        origin comes back as a disambiguation result with no "journeys"."""
+        params = {"mode": "walking"} if walking else {}
+        return await self._get(
+            f"/Journey/JourneyResults/{quote(origin, safe=',')}/to/{quote(stop_id, safe='')}", **params
+        )
+
+    async def crowding(self, stop_id: str) -> dict:
+        return await self._get(f"/crowding/{quote(stop_id, safe='')}/Live")
+
+    async def timetable(self, line_id: str, stop_id: str, direction: str) -> dict:
+        return await self._get(
+            f"/Line/{quote(line_id, safe='')}/Timetable/{quote(stop_id, safe='')}", direction=direction
+        )
+
+    async def vehicle_arrivals(self, vehicle_id: str) -> list[dict]:
+        data = await self._get(f"/Vehicle/{quote(vehicle_id, safe='')}/Arrivals")
+        return data if isinstance(data, list) else []
+
     async def line_statuses(self, modes: list[str]) -> list[dict]:
         return await self._get(f"/Line/Mode/{','.join(modes)}/Status")
 

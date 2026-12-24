@@ -8,23 +8,31 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .config import Settings, load_settings
+from .config import Settings, StationConfig, load_settings
+from .extras import WeatherClient
 from .models import (
     ArrivalsResponse,
     DisplayResponse,
     FavouriteStation,
+    HomeUpdate,
     Line,
     SearchResult,
     Selection,
     SelectionUpdate,
+    SettingsResponse,
     Station,
     StatusResponse,
+    TrainStops,
+    WifiConnect,
+    WifiNetwork,
+    WifiStatus,
 )
 from .service import (
     InvalidLine,
@@ -32,8 +40,10 @@ from .service import (
     NoSelection,
     StationNotFound,
     TflService,
+    TrainNotFound,
 )
 from .tfl_client import TflClient, TflError
+from .wifi import WifiManager
 
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
@@ -45,16 +55,24 @@ def create_app(
     settings: Settings | None = None,
     client: TflClient | None = None,
     run_background: bool = True,
+    wifi: WifiManager | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         tfl = client or TflClient(settings.base_url, settings.app_key)
-        service = TflService(settings, tfl)
+        weather = WeatherClient() if settings.weather and run_background else None
+        service = TflService(settings, tfl, weather=weather)
         app.state.service = service
+        app.state.wifi = wifi or WifiManager(
+            service.store.hotspot_password,
+            settings.port,
+            available=None if settings.wifi_setup else False,
+        )
         if run_background:
             await service.start()
+            app.state.wifi.start()
         else:
             service.load_state()
         buttons = []
@@ -72,7 +90,10 @@ def create_app(
         finally:
             for button in buttons:
                 button.close()
+            await app.state.wifi.stop()
             await service.stop()
+            if weather:
+                await weather.aclose()
             if client is None:
                 await tfl.aclose()
 
@@ -83,6 +104,16 @@ def create_app(
         lifespan=lifespan,
     )
 
+    @app.middleware("http")
+    async def same_site_only(request: Request, call_next):
+        """Phones on the home network may change things; other websites open in
+        their browsers may not."""
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD") and origin:
+            if urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse(status_code=403, content={"detail": "cross-site request"})
+        return await call_next(request)
+
     def _error(status: int):
         async def handler(_: Request, exc: Exception) -> JSONResponse:
             return JSONResponse(status_code=status, content={"detail": str(exc)})
@@ -91,6 +122,7 @@ def create_app(
 
     app.add_exception_handler(StationNotFound, _error(404))
     app.add_exception_handler(LineNotFound, _error(404))
+    app.add_exception_handler(TrainNotFound, _error(404))
     app.add_exception_handler(InvalidLine, _error(400))
     app.add_exception_handler(ValueError, _error(400))
     app.add_exception_handler(NoSelection, _error(409))
@@ -98,6 +130,9 @@ def create_app(
 
     def svc(request: Request) -> TflService:
         return request.app.state.service
+
+    def wifi_of(request: Request) -> WifiManager:
+        return request.app.state.wifi
 
     Limit = Query(None, ge=1, le=50, description="Max departures (default from config)")
 
@@ -111,6 +146,11 @@ def create_app(
     async def display_page() -> FileResponse:
         """The full-screen display UI (open this in the kiosk browser)."""
         return FileResponse(STATIC_DIR / "display.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/settings", include_in_schema=False)
+    async def settings_page() -> FileResponse:
+        """The phone page: remote control, stations, home and Wi-Fi."""
+        return FileResponse(STATIC_DIR / "settings.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health", tags=["meta"])
     async def health(service: TflService = Depends(svc)) -> dict:
@@ -127,9 +167,17 @@ def create_app(
         limit: int | None = Limit,
         disrupted: bool = Query(False, description="Only include lines that are not Good Service"),
         service: TflService = Depends(svc),
+        wifi: WifiManager = Depends(wifi_of),
     ) -> DisplayResponse:
         """Line status + current selection + its departures, in one payload."""
-        return await service.get_display(limit=limit, disrupted_only=disrupted)
+        response = await service.get_display(limit=limit, disrupted_only=disrupted)
+        response.wifi = wifi.for_screen()
+        return response
+
+    @app.get("/api/trains/{train_id}/stops", response_model=TrainStops, tags=["arrivals"])
+    async def train_stops(train_id: str, service: TflService = Depends(svc)) -> TrainStops:
+        """Where a train on the selected station's board calls next, and when."""
+        return await service.next_stops(train_id)
 
     # -- input from buttons / touch / keyboard ------------------------------
     @app.post("/api/input/{action}", status_code=204, tags=["display"])
@@ -191,6 +239,46 @@ def create_app(
     @app.get("/api/stations/{station_id}", response_model=Station, tags=["stations"])
     async def station(station_id: str, service: TflService = Depends(svc)) -> Station:
         return await service.resolve_station(station_id)
+
+    # -- the phone page ------------------------------------------------------
+    @app.get("/api/settings", response_model=SettingsResponse, tags=["settings"])
+    async def get_settings(service: TflService = Depends(svc)) -> SettingsResponse:
+        return await service.get_settings()
+
+    @app.put("/api/settings/stations", response_model=SettingsResponse, tags=["settings"])
+    async def put_stations(
+        body: list[StationConfig], service: TflService = Depends(svc)
+    ) -> SettingsResponse:
+        """Replace the whole list of stations (from then on config.yaml's is ignored)."""
+        if len(body) > 30:
+            raise HTTPException(400, "That's too many stations")
+        await service.set_stations(body)
+        return await service.get_settings()
+
+    @app.put("/api/settings/home", response_model=SettingsResponse, tags=["settings"])
+    async def put_home(body: HomeUpdate, service: TflService = Depends(svc)) -> SettingsResponse:
+        await service.set_home(body.postcode)
+        return await service.get_settings()
+
+    @app.delete("/api/settings/home", response_model=SettingsResponse, tags=["settings"])
+    async def delete_home(service: TflService = Depends(svc)) -> SettingsResponse:
+        service.clear_home()
+        return await service.get_settings()
+
+    @app.get("/api/wifi", response_model=WifiStatus, tags=["settings"])
+    async def wifi_status(wifi: WifiManager = Depends(wifi_of)) -> WifiStatus:
+        wifi.phone_seen()
+        return wifi.status()
+
+    @app.get("/api/wifi/networks", response_model=list[WifiNetwork], tags=["settings"])
+    async def wifi_networks(wifi: WifiManager = Depends(wifi_of)) -> list[WifiNetwork]:
+        wifi.phone_seen()
+        return await wifi.networks() if wifi.available else []
+
+    @app.post("/api/wifi/connect", status_code=202, tags=["settings"])
+    async def wifi_connect(body: WifiConnect, wifi: WifiManager = Depends(wifi_of)) -> None:
+        wifi.phone_seen()
+        wifi.connect(body.ssid, body.password)
 
     # -- arrivals -----------------------------------------------------------
     @app.get("/api/arrivals", response_model=ArrivalsResponse, tags=["arrivals"])

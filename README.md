@@ -20,6 +20,12 @@ The JSON API can also drive other displays (e-ink, LED matrix, microcontrollers)
 - **Switch station and line** from the display: keep a list of stations in `config.yaml` and cycle
   through them (and through the lines at each one) with simple POST calls, e.g. wired to buttons.
   The choice survives restarts.
+- **At a glance**: the clock, each train's platform, how busy the station is, the weather, the
+  walk from home, a warning in the hour before the last train, and closures planned for the
+  coming week.
+- **Next stops**: hold a finger on a train to see where it calls and when.
+- **Phone page**: add stations, set your home postcode, control the display and change its
+  Wi-Fi from your phone, at `http://<the Pi's address>:8000/settings`.
 - **Keeps working through outages**: if TfL can't be reached, the last good data is served and
   flagged as `stale`.
 
@@ -49,16 +55,54 @@ Add these to the `/display` URL, e.g. `/display?kiosk=1`:
 | `poll` | 5 | Seconds between refreshes (the backend still only asks TfL every 30s; this keeps countdowns current) |
 | `kiosk` | off | `1` hides the mouse cursor |
 
-**What's on screen.** The station name and line filter at the top, a big card in the line's
-colour for the next train, the trains after it, and the ticker at the bottom. Tap the card
-for the next train, a list row to show that train, the station name for the next station,
-and the line chip to filter by line. Keyboard: ← → trains, ↑ ↓ stations, Enter for line.
+**What's on screen.** The station name, line filter and clock at the top. Under them the walk
+from home, how busy the station is and the weather, which take turns with an amber warning in
+the hour before a last train. Then a big card in the line's colour for the next train, the
+trains after it, and the ticker: line problems now, then closures coming up this week on this
+station's lines. Tap the card for the next train, a list row to show that train, the station
+name for the next station, and the line chip to filter by line. **Hold** a train for about half
+a second to see its next stops. Keyboard: ← → trains, ↑ ↓ stations, Enter for line.
 Optional GPIO buttons are described in [docs/HARDWARE.md](docs/HARDWARE.md).
+
+## The phone page
+
+Open `/settings` on a phone on the same Wi-Fi. It has three tabs:
+
+<img src="docs/screenshots/phone-remote.png" width="260" alt="The phone page's remote control">
+
+- **Remote** picks the station and line on the display, and steps through its trains.
+- **Stations** adds (by searching), renames, reorders and removes stations, and picks which lines
+  to show at each.
+- **Set-up** takes your home postcode, for walking times and the weather, and changes the Pi's
+  Wi-Fi.
+
+What you set there is saved in `settings.json`, which is git-ignored. Once you have changed the
+stations on your phone, the list in `config.yaml` is no longer used; delete `settings.json` to go
+back to it.
+
+There is no password: **anyone on your Wi-Fi can open the page**, including the postcode. Don't
+forward its port on your router.
+
+**Wi-Fi set-up.** With `--wifi-setup` (the Pi installer turns it on), the Pi opens its own
+hotspot, `TubeDisplay`, after two minutes with no network. The screen shows the password and the
+address to open. It looks for the usual Wi-Fi again every five minutes, so a router restart sorts
+itself out.
+
+### Where the extras come from
+
+| | Source | Limits |
+| --- | --- | --- |
+| Platforms, next stops | TfL arrivals, filled in with timetabled journey times | Some trains have no platform until they are close |
+| Walking times | TfL Journey Planner; very long walks are estimated; over 90 minutes isn't shown | Needs a home postcode |
+| Crowding | TfL, compared with the station's usual peak | Mostly Tube stations |
+| Last trains | TfL timetables, from an hour before | TfL has none for the Elizabeth line and Overground; not shown on Night Tube nights |
+| Planned closures | TfL, for the next 7 days | This station's lines only |
+| Weather | [Open-Meteo](https://open-meteo.com), given your area to the nearest km or so | `weather: false` in `config.yaml` turns it off |
 
 ## Configuration
 
-Everything lives in [`config.yaml`](config.yaml): modes, refresh intervals, host/port and your
-stations. To find a station's ID:
+`config.yaml` holds the modes, refresh intervals, host/port and a starting list of stations (the
+phone page is the easier way to change those). To find a station's ID:
 
 ```bash
 curl "http://127.0.0.1:8000/api/stations/search?q=oxford%20circus"
@@ -93,6 +137,9 @@ If the display is a separate device on your network, set `host: 0.0.0.0` in `con
 | GET | `/api/stations/{id}` | A station's lines and the TfL stop IDs behind it |
 | GET | `/api/arrivals` | Departures for the current selection |
 | GET | `/api/arrivals/{id}` | Departures for any station. `?line=victoria&limit=5` |
+| GET | `/api/trains/{id}/stops` | Next stops of a train on the current board (`id` from its departure entry) |
+| GET, PUT | `/api/settings` · `/stations` · `/home` | What the phone page saves. PUT the whole station list, or `{"postcode": "…"}` |
+| GET, POST | `/api/wifi` · `/networks` · `/connect` | Wi-Fi status, scan and connect (Pi only) |
 | GET | `/api/selection` | What's currently selected |
 | PUT | `/api/selection` | `{"station_id": "HUBSRA", "line": "dlr"}` or `{"favourite": 1}`; omit `line` for all lines |
 | POST | `/api/selection/station/next` · `/prev` | Cycle configured stations (resets the line filter) |
@@ -101,14 +148,15 @@ If the display is a separate device on your network, set `host: 0.0.0.0` in `con
 | GET | `/api/events` | Server-sent events that tell open displays to page or refresh |
 | GET | `/api/health` | Liveness and last status refresh time |
 | GET | `/display` | The display UI |
+| GET | `/settings` | The phone page |
 
 Example departure entry:
 
 ```json
 {
-  "line_id": "jubilee", "line_name": "Jubilee", "mode": "tube",
+  "id": "-1438441699", "line_id": "jubilee", "line_name": "Jubilee", "mode": "tube",
   "colour": "#A0A5A9", "text_colour": "#000000",
-  "destination": "Stanmore", "platform": "Westbound - Platform 13",
+  "destination": "Stanmore", "platform": "Westbound - Platform 13", "platform_number": "13",
   "direction": "outbound", "current_location": "At North Greenwich",
   "expected": "2026-11-12T20:58:10Z", "seconds": 95, "minutes": 1, "due": false
 }
@@ -140,6 +188,11 @@ tubedisplay/
   config.py      settings from config.yaml + .env
   tfl_client.py  async TfL API client
   service.py     polling, caching, station resolution, selection state
+  extras.py      walking, crowding, weather, last trains, closures, next stops
+  background.py  cache that refreshes without making the display wait
+  user_settings.py  what the phone page saves (settings.json)
+  wifi.py        Wi-Fi set-up and hotspot, through NetworkManager
+  names.py       tidies TfL's station and platform names
   api.py         FastAPI routes
   models.py      JSON response shapes (the contract for the display)
   lines.py       line colours, mode names, status categories

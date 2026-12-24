@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import INPUT_ACTIONS, Settings, StationConfig
+from .extras import Extras, WeatherClient
 from .lines import (
     CATEGORY_RANK,
     MODE_NAMES,
@@ -25,32 +26,36 @@ from .models import (
     Arrival,
     ArrivalsResponse,
     DisplayResponse,
+    Home,
     Line,
     LineStatusEntry,
     SearchResult,
     Selection,
+    SettingsResponse,
+    SettingsStation,
     Station,
+    StationInfo,
     StationLine,
     StatusResponse,
     StatusSummary,
+    TrainStops,
 )
+from .names import clean_station_name, clean_text, parse_time, platform_number
 from .tfl_client import TflClient, TflError, TflNotFound
+from .user_settings import SettingsStore
 
 log = logging.getLogger(__name__)
 
 STATION_STOP_TYPES = {"NaptanMetroStation", "NaptanRailStation"}
-_NAME_SUFFIXES = (
-    " Underground Station",
-    " DLR Station",
-    " Rail Station",
-    " Tram Stop",
-    " Station",
-)
 # Ignore predictions for trains that left more than this long ago.
 _DEPARTED_GRACE = timedelta(seconds=30)
 
 
 class StationNotFound(Exception):
+    pass
+
+
+class TrainNotFound(Exception):
     pass
 
 
@@ -84,42 +89,15 @@ class Favourite:
     permanent_error: bool = False
 
 
-# Tags TfL tacks onto some names: "Paddington (H&C Line)-Underground",
-# "Cambridge Heath (London)".
-_NAME_TAGS = re.compile(r"(?:-Underground|\s\(London\))$")
-
-
-def clean_station_name(name: str) -> str:
-    for suffix in _NAME_SUFFIXES:
-        if name.endswith(suffix):
-            name = name[: -len(suffix)]
-            break
-    return _NAME_TAGS.sub("", name).strip()
-
-
-def _clean_text(text: str | None) -> str | None:
-    if not text:
-        return None
-    return re.sub(r"\s+", " ", text).strip() or None
-
-
-def _parse_time(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    value = value.replace("Z", "+00:00")
-    # TfL sometimes sends 7 fractional digits; Python accepts at most 6.
-    value = re.sub(r"(\.\d{6})\d+", r"\1", value)
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
-def _station_line(line_id: str, name: str, mode: str) -> StationLine:
+def _station_line(line_id: str, name: str, mode: str, stop_id: str) -> StationLine:
     colour = line_colour(line_id, mode)
     return StationLine(
-        id=line_id, name=name, mode=mode, colour=colour, text_colour=text_colour_for(colour)
+        id=line_id,
+        name=name,
+        mode=mode,
+        colour=colour,
+        text_colour=text_colour_for(colour),
+        stop_id=stop_id,
     )
 
 
@@ -134,6 +112,7 @@ class TflService:
         client: TflClient,
         clock: Callable[[], datetime] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        weather: WeatherClient | None = None,
     ) -> None:
         self.settings = settings
         self.client = client
@@ -144,7 +123,11 @@ class TflService:
         self._status = _Cache()
         self._arrivals: dict[str, _Cache] = {}
         self._stations: dict[str, Station] = {}
-        self._favourites = [Favourite(i, cfg) for i, cfg in enumerate(settings.stations)]
+        self.store = SettingsStore(settings.user_file)
+        saved = self.store.data.stations
+        self._favourites = [
+            Favourite(i, cfg) for i, cfg in enumerate(settings.stations if saved is None else saved)
+        ]
         self._favourites_lock = asyncio.Lock()
 
         # Current selection: either a configured favourite (by index) or an
@@ -155,6 +138,7 @@ class TflService:
 
         self._tasks: list[asyncio.Task] = []
         self._subscribers: set[asyncio.Queue] = set()
+        self.extras = Extras(client, weather, settings.modes, self._now, self._mono)
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -172,6 +156,7 @@ class TflService:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
+        await self.extras.close()
 
     async def _loop(self, fn: Callable[[], Any], interval: int) -> None:
         while True:
@@ -205,7 +190,7 @@ class TflService:
         seen: set[tuple[int, str | None]] = set()
         for s in raw.get("lineStatuses", []):
             severity = int(s.get("statusSeverity", -1))
-            reason = _clean_text(s.get("reason"))
+            reason = clean_text(s.get("reason"))
             if (severity, reason) in seen:
                 continue
             seen.add((severity, reason))
@@ -320,12 +305,19 @@ class TflService:
             for mode, line_id in served:
                 if line_id not in seen:
                     seen.add(line_id)
-                    lines.append(_station_line(line_id, names.get(line_id, line_id), mode))
+                    lines.append(_station_line(line_id, names.get(line_id, line_id), mode, c["naptanId"]))
         name = clean_station_name(node.get("commonName", node.get("naptanId", "?")))
         if not stop_ids:
             raise StationNotFound(f"'{name}' has no {'/'.join(self.settings.modes)} services")
         lines.sort(key=lambda l: (_mode_rank(l.mode), l.name))
-        return Station(id=node["naptanId"], name=name, lines=lines, stop_ids=stop_ids)
+        return Station(
+            id=node["naptanId"],
+            name=name,
+            lines=lines,
+            stop_ids=stop_ids,
+            lat=node.get("lat"),
+            lon=node.get("lon"),
+        )
 
     async def _resolve_favourite(self, cfg: StationConfig) -> Station:
         if cfg.id:
@@ -376,28 +368,34 @@ class TflService:
         if mode not in self._modes or not line_id:
             return None
         time_to_station = int(raw.get("timeToStation") or 0)
-        expected = _parse_time(raw.get("expectedArrival"))
+        expected = parse_time(raw.get("expectedArrival"))
         if expected is None:
             expected = self._now() + timedelta(seconds=time_to_station)
-        towards = _clean_text(raw.get("towards"))
+        towards = clean_text(raw.get("towards"))
         if towards and towards.lower() != "check front of train":
             destination = towards
         else:
             destination = clean_station_name(raw.get("destinationName") or "") or towards or "Check front of train"
-        platform = _clean_text(raw.get("platformName"))
+        platform = clean_text(raw.get("platformName"))
         return {
+            "id": str(raw.get("id") or f"{raw.get('naptanId')}-{raw.get('vehicleId')}-{raw.get('expectedArrival')}"),
             "line_id": line_id,
             "line_name": raw.get("lineName") or line_names.get(line_id, line_id),
             "mode": mode,
             "destination": destination,
             "platform": None if platform in (None, "null") else platform,
-            "direction": _clean_text(raw.get("direction")),
-            "current_location": _clean_text(raw.get("currentLocation")),
+            "platform_number": platform_number(platform),
+            "direction": clean_text(raw.get("direction")),
+            "current_location": clean_text(raw.get("currentLocation")),
             "expected": expected,
             # Countdowns are anchored to TfL's timeToStation and a monotonic
             # clock, so they stay right even if the local wall clock is off
             # (e.g. a Raspberry Pi without an RTC before NTP has synced).
             "_due_mono": fetched_mono + time_to_station,
+            # For looking up where the train goes next.
+            "_vehicle": raw.get("vehicleId") or "",
+            "_stop_id": raw.get("naptanId") or "",
+            "_destination_id": raw.get("destinationNaptanId") or "",
         }
 
     def _is_fresh(self, cache: _Cache) -> bool:
@@ -484,6 +482,15 @@ class TflService:
             error=cache.error,
             arrivals=arrivals,
         )
+
+    async def next_stops(self, train_id: str) -> TrainStops:
+        """The next stops of a train on the selected station's board."""
+        station = await self.current_station()
+        cache = self._arrivals.get(station.id) if station else None
+        for a in (cache.data if cache else None) or []:
+            if a["id"] == train_id:
+                return await self.extras.next_stops({**a, "_seconds": a["_due_mono"] - self._mono()})
+        raise TrainNotFound("that train is no longer on the board")
 
     async def _refresh_selected_arrivals(self) -> None:
         await self.ensure_favourites()
@@ -587,6 +594,80 @@ class TflService:
         self.publish({"type": "selection"})
         return await self.get_selection()
 
+    # ------------------------------------------------------- phone page settings
+
+    @property
+    def home(self) -> Home | None:
+        return self.store.data.home
+
+    async def set_home(self, postcode: str) -> None:
+        postcode = re.sub(r"\s+", "", postcode).upper()
+        if not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}", postcode):
+            raise ValueError("That doesn't look like a full UK postcode")
+        # TfL turns the postcode into a place as part of planning a journey, so
+        # ask for one to somewhere that always exists.
+        try:
+            data = await self.client.journeys(postcode, "940GZZLUKSX")
+            point = data["journeys"][0]["legs"][0]["departurePoint"]
+            lat, lon = float(point["lat"]), float(point["lon"])
+        except (TflNotFound, KeyError, IndexError, TypeError, ValueError) as exc:
+            raise ValueError("TfL doesn't know that postcode") from exc
+        self.store.data.home = Home(postcode=f"{postcode[:-3]} {postcode[-3:]}", lat=lat, lon=lon)
+        self.store.save()
+        self.publish({"type": "selection"})
+
+    def clear_home(self) -> None:
+        self.store.data.home = None
+        self.store.save()
+        self.publish({"type": "selection"})
+
+    async def set_stations(self, configs: list[StationConfig]) -> None:
+        """Replace the list of stations, keeping the current one selected if it stays."""
+        await self.ensure_favourites()
+        async with self._favourites_lock:
+            showing = await self.current_station()
+            chosen = None
+            if self._sel_favourite is not None:
+                chosen = self._favourites[self._sel_favourite].config.model_dump_json()
+            old = {f.config.model_dump_json(): f for f in self._favourites}
+            new: list[Favourite] = []
+            for index, cfg in enumerate(configs):
+                known = old.get(cfg.model_dump_json())
+                fav = Favourite(index, cfg)
+                if known:
+                    fav.station, fav.error, fav.permanent_error = known.station, known.error, known.permanent_error
+                else:
+                    fav.station = await self._resolve_favourite(cfg)  # raises if it isn't a station
+                new.append(fav)
+            self._favourites = new
+            if self._sel_station_id is None:
+                same = next((f for f in new if f.config.model_dump_json() == chosen), None) or next(
+                    (f for f in new if f.station and showing and f.station.id == showing.id), None
+                )
+                self._sel_favourite = same.index if same else None
+        self.store.data.stations = configs
+        self.store.save()
+        self.save_state()
+        self.publish({"type": "selection"})
+
+    async def get_settings(self) -> SettingsResponse:
+        stations = []
+        for f in await self.favourites():
+            full = self._stations.get(f.station.id.upper()) if f.station else None
+            stations.append(
+                SettingsStation(
+                    id=f.config.id,
+                    name=f.config.name,
+                    label=f.config.label,
+                    lines=f.config.lines,
+                    station_name=(full.name if full else None) or f.config.label or f.config.name or f.config.id,
+                    all_lines=full.lines if full else [],
+                    walk_minutes=self.extras.walk(f.station, self.home) if f.station else None,
+                    error=f.error,
+                )
+            )
+        return SettingsResponse(home=self.home.postcode if self.home else None, stations=stations)
+
     # ---------------------------------------------------------------- persistence
 
     def load_state(self) -> None:
@@ -678,4 +759,7 @@ class TflService:
             selection=selection,
             arrivals=arrivals,
             arrivals_error=arrivals_error,
+            info=self.extras.info(selection.station, selection.line, self.home)
+            if selection.station
+            else StationInfo(),
         )

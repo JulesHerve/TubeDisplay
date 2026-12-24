@@ -43,6 +43,12 @@ class Settings(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8000
     state_file: Path | None = Path("state.json")
+    # What was set up from the phone page (stations, home). Overrides `stations`.
+    user_file: Path | None = Path("settings.json")
+    weather: bool = True  # needs a home postcode or a selected station
+    # Let the phone page change the Pi's Wi-Fi, and open a set-up hotspot when
+    # there is no network. Off unless asked for: it takes over the Wi-Fi.
+    wifi_setup: bool = False
     stations: list[StationConfig] = Field(default_factory=list)
     # Physical buttons on a Raspberry Pi: action -> BCM GPIO pin number.
     buttons: dict[str, int] = Field(default_factory=dict)

@@ -35,8 +35,8 @@ if apt-cache show chromium-browser >/dev/null 2>&1; then CHROMIUM=chromium-brows
 sudo apt-get install -y python3-venv python3-pip git curl unzip "$CHROMIUM" \
   xserver-xorg xserver-xorg-legacy xserver-xorg-video-fbdev xserver-xorg-input-libinput \
   xserver-xorg-input-evdev xinput-calibrator xinit x11-xserver-utils xinput
-# For buttons; fine if unavailable.
-for pkg in python3-gpiozero python3-lgpio; do
+# For buttons, and for Wi-Fi set-up from a phone; fine if unavailable.
+for pkg in python3-gpiozero python3-lgpio dnsmasq-base polkitd; do
   sudo apt-get install -y "$pkg" || echo "   (skipped $pkg)"
 done
 
@@ -155,6 +155,21 @@ if [ ! -f .env ]; then
   echo "   Created .env. Add your key to it: nano $REPO/.env"
 fi
 
+# ------------------------------------------------------------------ Wi-Fi
+# Lets the backend (which runs as you, not as root) change the Wi-Fi and open
+# its set-up hotspot.
+if command -v nmcli >/dev/null; then
+  step "Allowing Wi-Fi set-up from your phone"
+  sudo mkdir -p /etc/polkit-1/rules.d
+  sudo tee /etc/polkit-1/rules.d/50-tubedisplay-wifi.rules >/dev/null <<EOF
+polkit.addRule(function (action, subject) {
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 && subject.user === "$ME") {
+    return polkit.Result.YES;
+  }
+});
+EOF
+fi
+
 # ---------------------------------------------------------------- backend
 step "Starting the backend at boot (service: tubedisplay)"
 sudo tee /etc/systemd/system/tubedisplay.service >/dev/null <<EOF
@@ -166,7 +181,7 @@ Wants=network-online.target
 [Service]
 User=$ME
 WorkingDirectory=$REPO
-ExecStart=$REPO/.venv/bin/python -m tubedisplay
+ExecStart=$REPO/.venv/bin/python -m tubedisplay --host 0.0.0.0 --wifi-setup
 Restart=on-failure
 RestartSec=5
 
@@ -228,6 +243,9 @@ cat <<EOF
 
 All done. Restart the Pi to start the display:
     sudo reboot
+
+Then, on a phone on the same Wi-Fi, open this to add stations and control it:
+    http://$(hostname -I | awk '{print $1}'):8000/settings
 
 Useful commands:
     systemctl status tubedisplay           # is the backend running?

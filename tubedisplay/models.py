@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class LineStatusEntry(BaseModel):
@@ -47,6 +47,7 @@ class StationLine(BaseModel):
     mode: str
     colour: str
     text_colour: str
+    stop_id: str | None = None  # the TfL stop at this station that serves the line
 
 
 class Station(BaseModel):
@@ -54,6 +55,8 @@ class Station(BaseModel):
     name: str
     lines: list[StationLine]
     stop_ids: list[str]  # the underlying TfL station IDs arrivals are fetched from
+    lat: float | None = None
+    lon: float | None = None
 
 
 class SearchResult(BaseModel):
@@ -63,6 +66,7 @@ class SearchResult(BaseModel):
 
 
 class Arrival(BaseModel):
+    id: str  # TfL's prediction ID, for /api/trains/{id}/stops
     line_id: str
     line_name: str
     mode: str
@@ -70,6 +74,7 @@ class Arrival(BaseModel):
     text_colour: str
     destination: str
     platform: str | None = None
+    platform_number: str | None = None  # "13", "4A"; None when TfL doesn't know it
     direction: str | None = None
     current_location: str | None = None
     expected: datetime
@@ -109,6 +114,105 @@ class FavouriteStation(BaseModel):
     error: str | None = None
 
 
+class TrainStop(BaseModel):
+    name: str
+    time: str  # London time, "17:42"
+    minutes: int
+    estimated: bool  # from the timetable rather than this train's live data
+
+
+class TrainStops(BaseModel):
+    line_name: str
+    colour: str
+    text_colour: str
+    destination: str
+    stops: list[TrainStop]
+
+
+class Crowding(BaseModel):
+    level: str  # quiet | moderate | busy | very busy
+    percent: int  # of the station's usual peak
+
+
+class Weather(BaseModel):
+    temperature: int
+    now: str  # "Cloudy"
+    next: str | None = None  # "Rain 6pm"
+
+
+class LastTrain(BaseModel):
+    line_name: str
+    colour: str
+    destination: str
+    time: str  # London time, "00:21"
+    minutes: int
+
+
+class PlannedClosure(BaseModel):
+    line_id: str
+    line_name: str
+    starts: datetime
+    text: str
+
+
+class StationInfo(BaseModel):
+    """The extras for the selected station. Each is empty until it has loaded."""
+
+    walk_minutes: int | None = None
+    crowding: Crowding | None = None
+    weather: Weather | None = None
+    last_trains: list[LastTrain] = []
+    planned: list[PlannedClosure] = []
+
+
+class WifiNetwork(BaseModel):
+    ssid: str
+    signal: int
+    secure: bool
+    in_use: bool = False
+
+
+class WifiStatus(BaseModel):
+    available: bool  # False = this computer's Wi-Fi isn't ours to manage
+    mode: str = "unknown"  # unknown | online | offline | hotspot | connecting
+    ssid: str | None = None  # connected to, or connecting to
+    error: str | None = None
+    hotspot_ssid: str | None = None  # these three only while the hotspot is on
+    hotspot_password: str | None = None
+    setup_url: str | None = None
+
+
+class WifiConnect(BaseModel):
+    ssid: str = Field(min_length=1, max_length=32)
+    password: str = Field("", max_length=64)
+
+
+class Home(BaseModel):
+    postcode: str
+    lat: float
+    lon: float
+
+
+class HomeUpdate(BaseModel):
+    postcode: str
+
+
+class SettingsStation(BaseModel):
+    id: str | None
+    name: str | None  # as given in config.yaml, for stations not yet looked up
+    label: str | None
+    lines: list[str] | None  # chosen lines, None = all
+    station_name: str
+    all_lines: list[StationLine]
+    walk_minutes: int | None = None
+    error: str | None = None
+
+
+class SettingsResponse(BaseModel):
+    home: str | None  # postcode
+    stations: list[SettingsStation]
+
+
 class DisplayResponse(BaseModel):
     generated_at: datetime
     status: StatusResponse | None
@@ -116,3 +220,5 @@ class DisplayResponse(BaseModel):
     selection: Selection
     arrivals: ArrivalsResponse | None
     arrivals_error: str | None = None
+    info: StationInfo = StationInfo()
+    wifi: WifiStatus | None = None  # only when the screen should show something about it
