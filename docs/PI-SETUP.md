@@ -174,7 +174,7 @@ top (so re-running the installer keeps your calibration), save, and `sudo reboot
 | Screen still white 3 minutes after the install and reboot | Unplug the power for 10 seconds and plug it in again. Check the screen is fully seated on pins 1–26. Then the checks below. |
 | Display shows but says "LOADING" or "CONNECTION LOST" | The backend isn't answering: `sudo systemctl restart tubedisplay` and check its log; check the Pi has internet |
 | Picture flickers, has stripes, or the Pi is unstable | Lower the screen's speed: in `/boot/firmware/config.txt` change `speed=20000000` to `speed=16000000`, then reboot |
-| Picture upside down | In `/boot/firmware/config.txt` add `,rotate=270` to the end of the `dtoverlay=osoyoo35b...` line (or try `rotate=90`), reboot, and recalibrate touch (step 9) |
+| Picture upside down (or you want it turned round) | See "Turning the screen upside down" below |
 | Taps land in the wrong place | Step 9 |
 | Lightning bolt icon or random freezes | The power supply is too weak: use a 5V 2.5A supply |
 
@@ -195,3 +195,27 @@ If `/dev/fb1` is there, `cat /tmp/xorg_errors` shows why the graphics didn't sta
 To undo the screen setup (e.g. to use an HDMI monitor instead):
 `sudo cp /boot/firmware/config.txt.before-tubedisplay /boot/firmware/config.txt`,
 `sudo rm /etc/X11/xorg.conf.d/99-fbdev.conf`, and reboot.
+
+### Turning the screen upside down
+
+The driver draws at `rotate=270` unless told otherwise; `rotate=90` turns the picture
+round 180°. Touch has to be flipped to match. Over SSH:
+
+```bash
+sudo sed -i -E '/^dtoverlay=osoyoo35b/{s/,rotate=[0-9]+//; s/$/,rotate=90/}' /boot/firmware/config.txt
+sudo tee /usr/share/X11/xorg.conf.d/99-calibration.conf >/dev/null <<'EOF'
+# tubedisplay: calibrated (screen turned upside down with rotate=90)
+Section "InputClass"
+    Identifier "calibration"
+    MatchProduct "ADS7846 Touchscreen"
+    Option "Calibration" "241 3854 3885 240"
+    Option "SwapAxes" "1"
+    Option "InvertX" "1"
+    Option "InvertY" "1"
+EndSection
+EOF
+sudo reboot
+```
+
+To turn it back, run the same `sed` line with `rotate=270`, delete the two `Invert` lines
+from the calibration file, and reboot.
