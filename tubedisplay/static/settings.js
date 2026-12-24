@@ -53,6 +53,11 @@ function note(id, text, bad = false) {
 
 const nameOf = (s) => s.label || s.station_name;
 
+function walkText(minutes) {
+  if (minutes < 60) return `${Math.max(1, minutes)} min walk`;
+  return `${Math.floor(minutes / 60)} hr ${minutes % 60 ? `${minutes % 60} min ` : ""}walk`;
+}
+
 function paint(node, line) {
   if (!line) return;
   node.style.setProperty("--line", line.colour);
@@ -144,7 +149,7 @@ function renderStations() {
     return;
   }
   list.replaceChildren(...settings.stations.map((s, index) => {
-    const side = s.error ? "Problem" : s.walk_minutes != null ? `${Math.max(1, s.walk_minutes)} min walk` : "";
+    const side = s.error ? "Problem" : s.walk_minutes != null ? walkText(s.walk_minutes) : "";
     const row = el("button", { type: "button", className: "row" },
       el("span", { className: "name", textContent: nameOf(s) }),
       el("span", { className: "side", textContent: side }));
@@ -247,6 +252,10 @@ async function search() {
 function renderHome() {
   if (document.activeElement !== $("postcode")) $("postcode").value = settings.home || "";
   $("home-remove").hidden = !settings.home;
+  $("walks").replaceChildren(...(settings.home ? settings.stations : []).map((s) =>
+    el("li", {}, el("div", { className: "row" },
+      el("span", { className: "name", textContent: nameOf(s) }),
+      el("span", { className: "side", textContent: s.walk_minutes != null ? walkText(s.walk_minutes) : "Not known yet" })))));
 }
 
 $("home-form").onsubmit = async (e) => {
@@ -255,8 +264,8 @@ $("home-form").onsubmit = async (e) => {
   note("home-note", "Checking with TfL");
   try {
     apply(await api("PUT", "/api/settings/home", { postcode: $("postcode").value }));
-    note("home-note", "Saved. Walking times appear in a few seconds.");
-    setTimeout(loadSettings, 6000);
+    note("home-note", "Saved. The walk to each of your stations:");
+    if (settings.stations.some((s) => s.walk_minutes == null)) setTimeout(loadSettings, 8000);
   } catch (error) {
     note("home-note", error.message, true);
   }

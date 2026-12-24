@@ -14,7 +14,6 @@ const FETCH = 6; // departures to fetch: the card pages through all of them
 const IDLE_RESET_MS = 30000; // go back to the first train after this long
 const TICKER_SPEED = 12; // --u per second
 const HOLD_MS = 550;
-const STRIP_MS = 6000; // swap between the info strip and last-train warnings
 const STOPS_PER_PAGE = 7;
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
@@ -164,32 +163,23 @@ function render(animate = false) {
   renderWifi();
 }
 
-// Walk, crowding and weather. In the hour before a last train it takes turns
-// with a warning about it.
+function walkTime(minutes) {
+  if (minutes < 60) return `${Math.max(1, minutes)} MIN`;
+  return `${Math.floor(minutes / 60)} HR ${minutes % 60 || ""}`.trim();
+}
+
 function renderStrip() {
-  const strip = $("strip");
-  const info = data?.info || {};
-  const warnings = info.last_trains || [];
+  const info = data.info || {};
   const items = [];
-  if (info.walk_minutes != null) items.push(["walk", `${Math.max(1, info.walk_minutes)} MIN`]);
+  if (info.walk_minutes != null) items.push(["walk", walkTime(info.walk_minutes)]);
   if (info.crowding) items.push(["crowd", info.crowding.level]);
   if (info.weather) items.push([null, `${info.weather.temperature}° ${info.weather.next || info.weather.now}`]);
-  const turns = warnings.length + (items.length ? 1 : 0);
-  const turn = turns ? Math.floor(Date.now() / STRIP_MS) % turns : 0;
-  const warning = warnings[items.length ? turn - 1 : turn];
-  strip.classList.toggle("last", Boolean(warning));
-  if (warning) {
-    strip.style.setProperty("--row", warning.colour);
-    strip.replaceChildren(
-      el("span", null, "LAST TRAIN"), el("span", "where", warning.destination), el("span", null, warning.time));
-  } else {
-    strip.replaceChildren(...items.map(([name, text]) => {
-      const item = el("span");
-      if (name) item.append(icon(name));
-      item.append(text);
-      return item;
-    }));
-  }
+  $("strip").replaceChildren(...items.map(([name, text]) => {
+    const item = el("span");
+    if (name) item.append(icon(name));
+    item.append(text);
+    return item;
+  }));
 }
 
 function tickerMessage() {
@@ -428,18 +418,5 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", () => { tickerText = ""; render(); });
-
-const clockFormat = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/London",
-});
-
-function tick() {
-  $("clock").textContent = clockFormat.format(new Date());
-  setTimeout(tick, 60000 - (Date.now() % 60000) + 20);
-}
-tick();
-
-// The strip alternates while there is a last train to warn about.
-setInterval(() => { if (data?.info?.last_trains?.length) renderStrip(); }, STRIP_MS);
 
 document.fonts.ready.then(() => { load(); listen(); });

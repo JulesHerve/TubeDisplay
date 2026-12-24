@@ -140,14 +140,6 @@ class Weather(BaseModel):
     next: str | None = None  # "Rain 6pm"
 
 
-class LastTrain(BaseModel):
-    line_name: str
-    colour: str
-    destination: str
-    time: str  # London time, "00:21"
-    minutes: int
-
-
 class PlannedClosure(BaseModel):
     line_id: str
     line_name: str
@@ -161,7 +153,6 @@ class StationInfo(BaseModel):
     walk_minutes: int | None = None
     crowding: Crowding | None = None
     weather: Weather | None = None
-    last_trains: list[LastTrain] = []
     planned: list[PlannedClosure] = []
 
 

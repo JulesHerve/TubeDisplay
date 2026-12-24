@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -10,10 +9,7 @@ from tubedisplay.config import StationConfig
 from tubedisplay.extras import (
     WeatherClient,
     crowding_level,
-    last_departure,
     parse_weather,
-    reduce_timetable,
-    schedule_days,
 )
 from tubedisplay.names import platform_number
 from tubedisplay.service import StationNotFound, TflService, TrainNotFound
@@ -25,48 +21,28 @@ def stop(naptan, name):
     return {"id": naptan, "name": name}
 
 
-def timetable(schedules, trips, stops):
-    return {
-        "stops": stops,
-        "timetable": {
-            "routes": [
-                {
-                    "stationIntervals": [
-                        {"id": str(i), "intervals": [{"stopId": s, "timeToArrival": t} for s, t in trip]}
-                        for i, trip in enumerate(trips)
-                    ],
-                    "schedules": [
-                        {
-                            "name": name,
-                            "knownJourneys": [
-                                {"hour": str(h), "minute": str(m), "intervalId": i} for h, m, i in journeys
-                            ],
-                        }
-                        for name, journeys in schedules
-                    ],
-                }
-            ]
-        },
-    }
-
-
-JUBILEE = timetable(
-    schedules=[
-        ("Monday - Thursday", [(5, 25, 0), (24, 5, 0), (24, 21, 1)]),
-        ("Friday", [(5, 25, 0), (27, 8, 0)]),
-        ("Saturday (also Good Friday)", [(3, 18, 0), (27, 8, 0)]),
-        ("Sunday", [(3, 18, 0), (23, 47, 0)]),
-    ],
-    trips=[
-        [("W", 3.0), ("C", 6.0), ("STAN", 40.0)],
-        [("W", 3.0), ("C", 6.0)],
-    ],
-    stops=[
+JUBILEE = {
+    "stops": [
         stop("W", "West Ham Underground Station"),
         stop("C", "Canning Town Underground Station"),
         stop("STAN", "Stanmore Underground Station"),
     ],
-)
+    "timetable": {
+        "routes": [
+            {
+                "stationIntervals": [
+                    {
+                        "id": str(i),
+                        "intervals": [{"stopId": s, "timeToArrival": t} for s, t in trip],
+                    }
+                    for i, trip in enumerate(
+                        [[("W", 3.0), ("C", 6.0), ("STAN", 40.0)], [("W", 3.0), ("C", 6.0)]]
+                    )
+                ]
+            }
+        ]
+    },
+}
 
 
 @pytest.mark.parametrize(
@@ -82,30 +58,6 @@ JUBILEE = timetable(
 )
 def test_platform_number(text, expected):
     assert platform_number(text) == expected
-
-
-@pytest.mark.parametrize(
-    "name, days",
-    [
-        ("Daily", {0, 1, 2, 3, 4, 5, 6}),
-        ("Monday - Thursday", {0, 1, 2, 3}),
-        ("Mondays to Fridays", {0, 1, 2, 3, 4}),
-        ("Friday", {4}),
-        ("Saturday (also Good Friday)", {5}),
-        ("Saturdays and Sundays", {5, 6}),
-        ("Something else", set()),
-    ],
-)
-def test_schedule_days(name, days):
-    assert schedule_days(name) == days
-
-
-def test_last_departure():
-    table = reduce_timetable(JUBILEE)
-    assert last_departure(table, 0) == (24 * 60 + 21, "Canning Town")
-    assert last_departure(table, 6) == (23 * 60 + 47, "Stanmore")
-    assert last_departure(table, 4) is None  # Night Tube: runs until morning
-    assert reduce_timetable({}) is None
 
 
 def test_crowding_levels():
@@ -211,6 +163,15 @@ async def test_long_walk_is_estimated(svc, routes, fake):
     assert 50 <= (await loaded_info(svc)).walk_minutes <= 58
 
 
+async def test_far_away_stations_still_get_a_time(svc, routes, fake):
+    fake.hub.update(lat=51.54, lon=-0.003)
+    routes["/Journey/JourneyResults/N1C4TB/"] = walk(0, 51.38, -0.1)  # Croydon
+    await svc.set_home("N1C4TB")
+    # Ready straight away, for the phone page.
+    assert (await svc.get_settings()).stations[0].walk_minutes > 240
+    assert (await svc.get_display()).info.walk_minutes > 240
+
+
 async def test_bad_postcodes(svc, routes):
     with pytest.raises(ValueError, match="full UK postcode"):
         await svc.set_home("Stratford")
@@ -255,26 +216,6 @@ async def test_planned_closures(svc, routes, clock):
         "LONDON UNDERGROUND: Tuesday, no service",
         "DLR: no service from King's Cross St. Pancras to Bank",
     ]
-
-
-async def test_last_train_warning(svc, routes, clock):
-    routes["/Line/jubilee/Timetable/"] = JUBILEE
-    # Tuesday 1 January 2030, 23:30: the last train is after midnight.
-    clock.wall = datetime(2030, 1, 1, 23, 30, tzinfo=timezone.utc)
-    trains = (await loaded_info(svc)).last_trains
-    assert {(t.line_name, t.destination, t.time, t.minutes) for t in trains} == {
-        ("Jubilee", "Canning Town", "00:21", 51)
-    }
-    clock.wall = datetime(2030, 1, 2, 0, 11, tzinfo=timezone.utc)  # still Tuesday's service
-    assert (await loaded_info(svc)).last_trains[0].minutes == 10
-    clock.wall = datetime(2030, 1, 2, 0, 30, tzinfo=timezone.utc)
-    assert (await loaded_info(svc)).last_trains == []
-
-
-async def test_no_timetables_in_the_daytime(svc, fake, clock):
-    clock.wall = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
-    await loaded_info(svc)
-    assert not any("Timetable" in call for call in fake.calls)
 
 
 async def test_extras_do_not_break_the_board(svc, fake):

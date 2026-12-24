@@ -612,8 +612,15 @@ class TflService:
             lat, lon = float(point["lat"]), float(point["lon"])
         except (TflNotFound, KeyError, IndexError, TypeError, ValueError) as exc:
             raise ValueError("TfL doesn't know that postcode") from exc
-        self.store.data.home = Home(postcode=f"{postcode[:-3]} {postcode[-3:]}", lat=lat, lon=lon)
+        home = Home(postcode=f"{postcode[:-3]} {postcode[-3:]}", lat=lat, lon=lon)
+        self.store.data.home = home
         self.store.save()
+        # Have the walks ready for the reply, unless TfL is being slow.
+        walks = [self.extras.wait_for_walk(f.station, home) for f in await self.favourites() if f.station]
+        try:
+            await asyncio.wait_for(asyncio.gather(*walks), 12)
+        except asyncio.TimeoutError:
+            pass  # they carry on loading
         self.publish({"type": "selection"})
 
     def clear_home(self) -> None:

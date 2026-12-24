@@ -1,5 +1,5 @@
-"""Extras around the departures: walking time, crowding, weather, last trains,
-planned closures, and the stops a train calls at next."""
+"""Extras around the departures: walking time, crowding, weather, planned
+closures, and the stops a train calls at next."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -18,7 +18,6 @@ from .lines import line_colour, severity_category, text_colour_for
 from .models import (
     Crowding,
     Home,
-    LastTrain,
     PlannedClosure,
     Station,
     StationInfo,
@@ -35,18 +34,8 @@ log = logging.getLogger(__name__)
 LONDON = ZoneInfo("Europe/London")
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
-# Further than this isn't worth showing as a walk.
-MAX_WALK_MINUTES = 90
-# A last train is announced this many minutes before it leaves.
-LAST_TRAIN_NOTICE = 60
-# Timetables run past midnight as hours 24, 25...; the next day starts at 3am.
 SERVICE_DAY_START = timedelta(hours=3)
-# A "last train" after 2:30am is the Night Tube, which runs until morning.
-NIGHT_SERVICE = 26 * 60 + 30
 PLANNED_DAYS = 7
-
-_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-
 
 def crowding_level(share: float) -> str:
     """TfL gives crowding as a share of the station's usual peak."""
@@ -62,22 +51,9 @@ def crowding_level(share: float) -> str:
 # ------------------------------------------------------------------ timetables
 
 
-def schedule_days(name: str) -> set[int]:
-    """Which weekdays (Monday = 0) a TfL schedule called e.g. "Monday - Thursday",
-    "Saturday (also Good Friday)" or "Daily" covers."""
-    name = re.sub(r"\(.*?\)", "", name).lower()
-    if "daily" in name or "every day" in name:
-        return set(range(7))
-    found = [_DAYS.index(d) for d in re.findall("|".join(_DAYS), name)]
-    if len(found) == 2 and re.search(r"day\s*s?\s*(-|–|to)\s*\w+day", name):
-        first, last = found
-        return {(first + i) % 7 for i in range((last - first) % 7 + 1)}
-    return set(found)
-
-
 def reduce_timetable(raw: dict) -> dict | None:
     """Keep the little we use of TfL's (up to 500KB) timetable: where each kind of
-    train goes and how long it takes, and the last departure of each schedule."""
+    train goes and how long it takes."""
     routes = (raw.get("timetable") or {}).get("routes") or []
     if not routes:
         return None
@@ -87,40 +63,12 @@ def reduce_timetable(raw: dict) -> dict | None:
         if s.get("id")
     }
     trips: list[list[tuple[str, float]]] = []
-    last: list[tuple[frozenset[int], int, str]] = []  # days, minutes after midnight, final stop
     for route in routes:
-        ends: dict[str, str] = {}
         for pattern in route.get("stationIntervals") or []:
             stops = [(i["stopId"], float(i["timeToArrival"])) for i in pattern.get("intervals") or []]
             if stops:
                 trips.append(stops)
-                ends[str(pattern["id"])] = stops[-1][0]
-        for schedule in route.get("schedules") or []:
-            journeys = schedule.get("knownJourneys") or []
-            if not journeys:
-                continue
-            final = max(journeys, key=lambda j: int(j["hour"]) * 60 + int(j["minute"]))
-            end = ends.get(str(final.get("intervalId")))
-            if end:
-                last.append(
-                    (
-                        frozenset(schedule_days(schedule.get("name", ""))),
-                        int(final["hour"]) * 60 + int(final["minute"]),
-                        end,
-                    )
-                )
-    return {"names": names, "trips": trips, "last": last}
-
-
-def last_departure(timetable: dict, weekday: int) -> tuple[int, str] | None:
-    """(minutes after midnight, destination) of the last train on a weekday."""
-    today = [entry for entry in timetable["last"] if weekday in entry[0]]
-    if not today:
-        return None
-    _, minutes, end = max(today, key=lambda entry: entry[1])
-    if minutes >= NIGHT_SERVICE:
-        return None
-    return minutes, timetable["names"].get(end, "")
+    return {"names": names, "trips": trips}
 
 
 # --------------------------------------------------------------------- weather
@@ -216,7 +164,6 @@ class Extras:
             walk_minutes=self.walk(station, home),
             crowding=self._crowding(station),
             weather=self._weather(station, home),
-            last_trains=self._last_trains(lines),
             planned=self._planned({l.id for l in lines}),
         )
 
@@ -236,7 +183,7 @@ class Extras:
             minutes = min((t for t in times if t is not None), default=None)
             if minutes is None:
                 minutes = _estimated_walk(home, station)
-            return minutes if minutes is not None and minutes <= MAX_WALK_MINUTES else None
+            return minutes
 
         return ("walking time", home.lat, home.lon, station.id), 7 * DAY, fetch
 
@@ -308,13 +255,7 @@ class Extras:
         wanted = [c for c in closures if c.line_id in line_ids and c.starts > now]
         return list({c.text: c for c in reversed(wanted)}.values())[::-1]
 
-    # -- timetables: last trains and next stops --------------------------------
-
-    def _service_day(self) -> tuple[Any, int]:
-        """The date London's trains are running to, and minutes since its midnight."""
-        now = self._now().astimezone(LONDON).replace(tzinfo=None)
-        day = (now - SERVICE_DAY_START).date()
-        return day, int((now - datetime.combine(day, datetime.min.time())).total_seconds() // 60)
+    # -- next stops ----------------------------------------------------------
 
     def _timetable_args(self, line_id: str, stop_id: str, direction: str) -> tuple:
         async def fetch() -> dict | None:
@@ -323,31 +264,10 @@ class Extras:
             except TflNotFound:  # e.g. the Elizabeth line and Overground
                 return None
 
-        # Fetched afresh each day: TfL changes them for engineering works and holidays.
-        return ("timetable", line_id, stop_id, direction, self._service_day()[0]), DAY, fetch
-
-    def _last_trains(self, lines: list[StationLine]) -> list[LastTrain]:
-        day, minutes = self._service_day()
-        if minutes < 19 * 60:  # no need to load timetables before the evening
-            return []
-        found = []
-        for line in lines:
-            if not line.stop_id:
-                continue
-            for direction in ("inbound", "outbound"):
-                timetable = self.cache.get(*self._timetable_args(line.id, line.stop_id, direction))
-                last = last_departure(timetable, day.weekday()) if timetable else None
-                if last and 0 <= last[0] - minutes <= LAST_TRAIN_NOTICE:
-                    found.append(
-                        LastTrain(
-                            line_name=line.name,
-                            colour=line.colour,
-                            destination=last[1],
-                            time=f"{last[0] // 60 % 24:02d}:{last[0] % 60:02d}",
-                            minutes=last[0] - minutes,
-                        )
-                    )
-        return sorted(found, key=lambda t: t.minutes)
+        # Fetched afresh each day (which starts at 3am, after the last trains): TfL
+        # changes them for engineering works and holidays.
+        day = (self._now().astimezone(LONDON) - SERVICE_DAY_START).date()
+        return ("timetable", line_id, stop_id, direction, day), DAY, fetch
 
     async def _live_stops(self, train: dict) -> list[tuple[str, str, float]]:
         """(stop ID, name, seconds from now) this train itself is predicted at."""

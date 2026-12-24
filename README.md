@@ -20,9 +20,8 @@ The JSON API can also drive other displays (e-ink, LED matrix, microcontrollers)
 - **Switch station and line** from the display: keep a list of stations in `config.yaml` and cycle
   through them (and through the lines at each one) with simple POST calls, e.g. wired to buttons.
   The choice survives restarts.
-- **At a glance**: the clock, each train's platform, how busy the station is, the weather, the
-  walk from home, a warning in the hour before the last train, and closures planned for the
-  coming week.
+- **At a glance**: each train's platform, how busy the station is, the weather, the walk from
+  home, and closures planned for the coming week.
 - **Next stops**: hold a finger on a train to see where it calls and when.
 - **Phone page**: add stations, set your home postcode, control the display and change its
   Wi-Fi from your phone, at `http://<the Pi's address>:8000/settings`.
@@ -55,9 +54,8 @@ Add these to the `/display` URL, e.g. `/display?kiosk=1`:
 | `poll` | 5 | Seconds between refreshes (the backend still only asks TfL every 30s; this keeps countdowns current) |
 | `kiosk` | off | `1` hides the mouse cursor |
 
-**What's on screen.** The station name, line filter and clock at the top. Under them the walk
-from home, how busy the station is and the weather, which take turns with an amber warning in
-the hour before a last train. Then a big card in the line's colour for the next train, the
+**What's on screen.** The station name and line filter at the top. Under them the walk from
+home, how busy the station is and the weather. Then a big card in the line's colour for the next train, the
 trains after it, and the ticker: line problems now, then closures coming up this week on this
 station's lines. Tap the card for the next train, a list row to show that train, the station
 name for the next station, and the line chip to filter by line. **Hold** a train for about half
@@ -93,9 +91,8 @@ itself out.
 | | Source | Limits |
 | --- | --- | --- |
 | Platforms, next stops | TfL arrivals, filled in with timetabled journey times | Some trains have no platform until they are close |
-| Walking times | TfL Journey Planner; very long walks are estimated; over 90 minutes isn't shown | Needs a home postcode |
+| Walking times | TfL Journey Planner; walks too long for it are estimated from the distance | Needs a home postcode |
 | Crowding | TfL, compared with the station's usual peak | Mostly Tube stations |
-| Last trains | TfL timetables, from an hour before | TfL has none for the Elizabeth line and Overground; not shown on Night Tube nights |
 | Planned closures | TfL, for the next 7 days | This station's lines only |
 | Weather | [Open-Meteo](https://open-meteo.com), given your area to the nearest km or so | `weather: false` in `config.yaml` turns it off |
 
@@ -188,7 +185,7 @@ tubedisplay/
   config.py      settings from config.yaml + .env
   tfl_client.py  async TfL API client
   service.py     polling, caching, station resolution, selection state
-  extras.py      walking, crowding, weather, last trains, closures, next stops
+  extras.py      walking, crowding, weather, closures, next stops
   background.py  cache that refreshes without making the display wait
   user_settings.py  what the phone page saves (settings.json)
   wifi.py        Wi-Fi set-up and hotspot, through NetworkManager
