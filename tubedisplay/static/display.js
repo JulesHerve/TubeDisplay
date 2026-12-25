@@ -1,7 +1,7 @@
 // TubeDisplay front end for the OSOYOO 3.5" 480×320 screen. Polls /api/display,
 // listens to /api/events for button presses, and shows the next train, the
 // trains after it, and a ticker of line disruptions. Holding a finger on a
-// train shows its next stops.
+// train shows its next stops, and the arrow at the top right plans a journey.
 //
 // URL options:  ?poll=5   seconds between refreshes (the backend only asks
 //                         TfL every 30s; this just keeps countdowns current)
@@ -15,6 +15,9 @@ const IDLE_RESET_MS = 30000; // go back to the first train after this long
 const TICKER_SPEED = 12; // --u per second
 const HOLD_MS = 550;
 const STOPS_PER_PAGE = 7;
+const PLACES_PER_PAGE = 5;
+const JOURNEY_MS = 180000; // a journey stays up this long, for reading and getting ready
+const AMBER = "#ffb52e";
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
 
@@ -52,6 +55,7 @@ function cleanLocation(text) {
 
 const ICONS = {
   walk: "M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6c-.5-.8-1.4-1.2-2.3-.9L6 8.3V13h2V9.6l1.8-.7Z",
+  route: "m21.700 11.300-9-9a1 1 0 0 0-1.400 0l-9 9a1 1 0 0 0 0 1.400l9 9a1 1 0 0 0 1.400 0l9-9a1 1 0 0 0 0-1.400ZM14 14.500V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.500l3.500 3.500L14 14.500Z",
   crowd: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm0 1.5c-3.3 0-6.5 1.700-6.5 4.5v3h13v-3c0-2.8-3.200-4.5-6.5-4.5ZM4.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm15 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 12.5c-2.2.2-4 1.5-4 3.5v2h3.5v-1.5c0-1.5.6-2.900 1.700-4Zm16 0-1.200 0c1.100 1.100 1.700 2.5 1.700 4V18H24v-2c0-2-1.8-3.3-4-3.5Z",
 };
 
@@ -218,18 +222,59 @@ function renderTicker() {
 
 // ----------------------------------------------------------------- overlay
 
-let stops = null; // {train, page} while a train's next stops are showing
+// What covers the board: {render, tap, idle}, or null. `idle` is how long it
+// stays without being touched. Wi-Fi set-up is separate: it stays until done.
+let panel = null;
+
+function openPanel(next) {
+  if (wifiShown) return false;
+  panel = { idle: IDLE_RESET_MS, ...next };
+  lastInteraction = Date.now();
+  panel.render();
+  return true;
+}
 
 function closeOverlay() {
-  stops = null;
+  panel = null;
   $("overlay").hidden = true;
 }
+
+function showOverlay(colour, onColour, ...children) {
+  const overlay = $("overlay");
+  overlay.style.setProperty("--row", colour);
+  overlay.style.setProperty("--on-row", onColour);
+  overlay.replaceChildren(...children);
+  overlay.hidden = false;
+}
+
+function heading(left, right) {
+  const header = el("header");
+  header.append(el("b", null, left));
+  if (right) header.append(el("span", null, right));
+  return header;
+}
+
+function message(text) {
+  const body = el("div", "message");
+  body.append(el("p", null, text));
+  return body;
+}
+
+$("overlay").onclick = () => {
+  if (!panel) return;
+  lastInteraction = Date.now();
+  panel.tap();
+};
+
+// -- a train's next stops
+
+let stops = null;
 
 async function openStops(arrival) {
   const mine = { arrival, train: null, error: "", page: 0 };
   stops = mine;
-  lastInteraction = Date.now();
-  renderStops();
+  if (!openPanel({ render: renderStops, tap: tapStops })) return;
+  const showing = panel;
   try {
     const r = await fetch(`/api/trains/${encodeURIComponent(arrival.id)}/stops`);
     if (r.status === 404) throw new Error("THIS TRAIN HAS LEFT THE BOARD");
@@ -239,21 +284,15 @@ async function openStops(arrival) {
   } catch (error) {
     mine.error = error instanceof TypeError ? "COULDN'T LOAD THE STOPS" : error.message;
   }
-  if (stops === mine) renderStops();
+  if (panel === showing) renderStops();
 }
 
 function renderStops() {
   const { arrival, train, error, page: at } = stops;
-  const overlay = $("overlay");
-  overlay.style.setProperty("--row", arrival.colour);
-  overlay.style.setProperty("--on-row", arrival.text_colour);
-  const header = el("header");
-  header.append(el("b", null, arrival.destination), el("span", null, when(arrival)));
   const all = train?.stops || [];
   let body;
   if (error || !train) {
-    body = el("div", "message");
-    body.append(el("p", null, error || "LOADING STOPS"));
+    body = message(error || "LOADING STOPS");
   } else {
     body = el("ol", "stops");
     for (const stop of all.slice(at * STOPS_PER_PAGE, (at + 1) * STOPS_PER_PAGE)) {
@@ -266,20 +305,169 @@ function renderStops() {
   const footer = el("footer");
   footer.append(el("span", null, at + 1 < pages ? "TAP FOR MORE STOPS" : "TAP TO CLOSE"));
   if (pages > 1) footer.append(el("span", null, `${at + 1}/${pages}`));
-  overlay.replaceChildren(header, body, footer);
-  overlay.hidden = false;
+  showOverlay(arrival.colour, arrival.text_colour, heading(arrival.destination, when(arrival)), body, footer);
 }
 
-$("overlay").onclick = () => {
-  if (!stops) return; // Wi-Fi set-up stays until it is done
-  lastInteraction = Date.now();
+function tapStops() {
   if ((stops.page + 1) * STOPS_PER_PAGE < (stops.train?.stops.length || 0)) {
     stops.page += 1;
     renderStops();
   } else {
     closeOverlay();
   }
-};
+}
+
+// -- where to?
+
+async function openPlanner() {
+  const where = { places: null, error: "", page: 0 };
+  if (!openPanel({ render: () => renderWhere(where), tap: () => {} })) return;
+  const mine = panel;
+  try {
+    const r = await fetch("/api/journeys/destinations", { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    where.places = await r.json();
+    if (!where.places.length) where.error = "ADD SOME PLACES ON THE PHONE PAGE";
+  } catch {
+    where.error = "COULDN'T LOAD YOUR PLACES";
+  }
+  if (panel === mine) renderWhere(where);
+}
+
+function renderWhere(where) {
+  const header = heading("WHERE TO?");
+  const close = el("span", "close", "×");
+  close.onclick = (e) => { e.stopPropagation(); closeOverlay(); };
+  header.append(close);
+  if (where.error || !where.places) {
+    return showOverlay(AMBER, "#000", header, message(where.error || "LOADING"));
+  }
+  const all = where.places;
+  const size = all.length > PLACES_PER_PAGE ? PLACES_PER_PAGE - 1 : PLACES_PER_PAGE;
+  const list = el("ol", "places");
+  for (const place of all.slice(where.page * size, (where.page + 1) * size)) {
+    const row = el("li");
+    row.append(el("span", null, place.name));
+    row.onclick = (e) => { e.stopPropagation(); planTo(place); };
+    list.append(row);
+  }
+  if (all.length > size) {
+    const pages = Math.ceil(all.length / size);
+    const row = el("li", "more");
+    row.append(el("span", null, "MORE PLACES"), `${where.page + 1}/${pages}`);
+    row.onclick = (e) => {
+      e.stopPropagation();
+      lastInteraction = Date.now();
+      where.page = (where.page + 1) % pages;
+      renderWhere(where);
+    };
+    list.append(row);
+  }
+  showOverlay(AMBER, "#000", header, list);
+}
+
+async function planTo(place) {
+  let text = "ASKING TFL";
+  openPanel({
+    render: () => showOverlay(AMBER, "#000", heading(place.name), message(text)),
+    tap: closeOverlay,
+  });
+  const mine = panel;
+  try {
+    const r = await fetch(`/api/journeys?to=${encodeURIComponent(place.id)}`, { cache: "no-store" });
+    const body = await r.json().catch(() => null);
+    if (panel !== mine) return;
+    if (r.ok) return openJourney(body);
+    text = r.status === 503 || !body?.detail ? "COULDN'T REACH TFL" : body.detail;
+  } catch {
+    text = "COULDN'T LOAD THE JOURNEY";
+  }
+  if (panel === mine) mine.render();
+}
+
+// -- a journey: each way of getting there, one tap apart
+
+function openJourney(plan) {
+  // Split each way's steps into screenfuls: a train takes two lines of text.
+  const pages = [];
+  for (const option of plan.options) {
+    let room = 0;
+    for (const step of option.steps) {
+      const height = step.kind === "train" ? 13 : 7;
+      if (room < height) {
+        pages.push({ option, steps: [] });
+        room = 48;
+      }
+      pages.at(-1).steps.push(step);
+      room -= height;
+    }
+  }
+  const view = { plan, pages, page: 0, at: Date.now() };
+  openPanel({
+    idle: JOURNEY_MS,
+    render: () => renderJourney(view),
+    tap: () => {
+      if (view.page + 1 >= pages.length) return closeOverlay();
+      view.page += 1;
+      renderJourney(view);
+    },
+  });
+}
+
+function leaveText(option, at) {
+  if (option.day) return `${option.day} ${option.leave}`;
+  const minutes = option.leave_in - Math.floor((Date.now() - at) / 60000);
+  if (minutes < -1) return `LEFT AT ${option.leave}`;
+  if (minutes < 1) return "LEAVE NOW";
+  return minutes < 60 ? `LEAVE IN ${minutes} MIN` : `LEAVE AT ${option.leave}`;
+}
+
+function renderJourney({ plan, pages, page: index, at }) {
+  const { option, steps } = pages[index];
+  const list = el("ol", "steps");
+  for (const step of steps) {
+    const row = el("li", step.kind);
+    const text = el("div");
+    if (step.kind === "train") {
+      row.style.setProperty("--row", step.colour);
+      const line = step.line_name.replace(/ line$/i, "");
+      const towards = step.towards ? ` TOWARDS ${step.towards.replace(/terminals? /i, "T")}` : "";
+      text.append(el("p", step.problem ? "problem" : "side", step.problem ? `${line}: ${step.problem}` : line + towards));
+    }
+    const place = step.to.replace("King's Cross St. Pancras", "King's Cross"); // the one that doesn't fit
+    const to = el("p", null, step.kind === "walk" ? `WALK TO ${place}` : `TO ${place}`);
+    const last = el("div", "last");
+    last.append(to, el("em", null, `${step.minutes} MIN`));
+    text.append(last);
+    row.append(el("time", null, step.departs), el("i"), text);
+    list.append(row);
+  }
+  const more = index + 1 < pages.length;
+  const footer = el("footer");
+  footer.append(
+    el("span", null, `ARRIVE ${option.arrive} · ${option.minutes} MIN`),
+    el("span", null, more ? `MORE ${index + 1}/${pages.length}` : "CLOSE"));
+  showOverlay(AMBER, "#000", heading(plan.name, leaveText(option, at)), list, footer);
+}
+
+// -- the voice assistant (runs separately; it tells us what it is doing)
+
+function onVoice({ state, text }) {
+  if (state === "idle") {
+    if (panel?.voice) closeOverlay();
+    return;
+  }
+  const words = { listening: "LISTENING", thinking: "ASKING TFL" };
+  const body = message(state === "listening" ? "SAY WHERE YOU WANT TO GO" : text);
+  if (words[state]) body.prepend(el("strong", null, words[state]));
+  openPanel({
+    voice: true,
+    render: () => showOverlay(AMBER, "#000", heading("HEY TUBE"), body),
+    tap: closeOverlay,
+  });
+}
+
+// -- Wi-Fi set-up
 
 let wifiShown = "";
 
@@ -289,7 +477,7 @@ function renderWifi() {
   if (key === wifiShown) return;
   wifiShown = key;
   if (!wifi) return closeOverlay();
-  stops = null;
+  panel = null;
   const line = (text, exact) => {
     const p = el("p", null, text);
     if (exact) p.append(el("strong", null, exact));
@@ -312,13 +500,7 @@ function renderWifi() {
     body.append(line("Connected to", wifi.ssid || "the network"));
     if (wifi.setup_url) body.append(line("Settings page", wifi.setup_url.replace("http://", "")));
   }
-  const header = el("header");
-  header.append(el("b", null, "Wi-Fi set-up"));
-  const overlay = $("overlay");
-  overlay.style.setProperty("--row", "#ffb52e");
-  overlay.style.setProperty("--on-row", "#000");
-  overlay.replaceChildren(header, body);
-  overlay.hidden = false;
+  showOverlay(AMBER, "#000", heading("Wi-Fi set-up"), body);
 }
 
 // ------------------------------------------------------------------ network
@@ -343,11 +525,13 @@ async function load() {
     offline = true;
   }
   loading = false;
-  if (Date.now() - lastInteraction > IDLE_RESET_MS) {
+  const idle = Date.now() - lastInteraction;
+  if (idle > (panel?.idle || IDLE_RESET_MS)) {
     page = 0;
-    if (stops) closeOverlay();
+    if (panel) closeOverlay();
   }
   if (data) render();
+  if (panel?.idle === JOURNEY_MS) panel.render(); // count down to leaving
   else renderTicker();
   if (again) load(); // e.g. the station changed mid-request
   else if (!document.hidden) timer = setTimeout(load, POLL_MS);
@@ -361,7 +545,9 @@ function listen() {
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === "page") step(event.step);
-    if (event.type === "selection") { page = 0; if (stops) closeOverlay(); load(); }
+    if (event.type === "selection") { page = 0; if (panel) closeOverlay(); load(); }
+    if (event.type === "journey") openJourney(event.plan);
+    if (event.type === "voice") onVoice(event);
   };
 }
 
@@ -370,6 +556,8 @@ function listen() {
 $("station").onclick = () => press("station-next");
 $("filter").onclick = () => press("line-next");
 $("next").onclick = () => step(1);
+$("plan").append(icon("route"));
+$("plan").onclick = openPlanner;
 
 // Hold a finger on a train for its next stops. The list is redrawn every few
 // seconds, so this follows the finger, not the element under it.
@@ -413,6 +601,7 @@ document.addEventListener("keydown", (e) => {
     " ": () => press("line-next"),
     l: () => press("line-next"),
     s: () => press("station-next"),
+    p: openPlanner,
   };
   if (map[e.key]) { e.preventDefault(); map[e.key](); }
 });

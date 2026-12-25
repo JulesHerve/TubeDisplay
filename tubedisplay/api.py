@@ -17,12 +17,17 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, StationConfig, load_settings
 from .extras import WeatherClient
+from .journeys import JourneyError
 from .models import (
     ArrivalsResponse,
+    Destination,
     DisplayResponse,
     FavouriteStation,
     HomeUpdate,
+    JourneyPlan,
+    JourneyRequest,
     Line,
+    Place,
     SearchResult,
     Selection,
     SelectionUpdate,
@@ -30,6 +35,7 @@ from .models import (
     Station,
     StatusResponse,
     TrainStops,
+    VoiceUpdate,
     WifiConnect,
     WifiNetwork,
     WifiStatus,
@@ -126,6 +132,7 @@ def create_app(
     app.add_exception_handler(InvalidLine, _error(400))
     app.add_exception_handler(ValueError, _error(400))
     app.add_exception_handler(NoSelection, _error(409))
+    app.add_exception_handler(JourneyError, _error(409))
     app.add_exception_handler(TflError, _error(503))
 
     def svc(request: Request) -> TflService:
@@ -207,6 +214,32 @@ def create_app(
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    # -- journeys from home ---------------------------------------------------
+    @app.get("/api/journeys/destinations", response_model=list[Destination], tags=["journeys"])
+    async def destinations(service: TflService = Depends(svc)) -> list[Destination]:
+        """The places and stations the screen offers."""
+        return await service.destinations()
+
+    @app.get("/api/journeys", response_model=JourneyPlan, tags=["journeys"])
+    async def journey(
+        to: str = Query(..., max_length=60, description="A destination's id, a station ID or a postcode"),
+        service: TflService = Depends(svc),
+    ) -> JourneyPlan:
+        """The next few ways to get there from home."""
+        return await service.plan_journey(to)
+
+    @app.post("/api/journeys/show", response_model=JourneyPlan, tags=["journeys"])
+    async def show_journey(body: JourneyRequest, service: TflService = Depends(svc)) -> JourneyPlan:
+        """Plan a journey and put it on the screen."""
+        plan = await service.plan_journey(body.to)
+        service.publish({"type": "journey", "plan": plan.model_dump(mode="json", by_alias=True)})
+        return plan
+
+    @app.post("/api/voice", status_code=204, tags=["journeys"])
+    async def voice(body: VoiceUpdate, service: TflService = Depends(svc)) -> None:
+        """The voice assistant saying what it is doing, to show on the screen."""
+        service.publish({"type": "voice", **body.model_dump()})
+
     # -- line status --------------------------------------------------------
     @app.get("/api/status", response_model=StatusResponse, tags=["status"])
     async def status(
@@ -263,6 +296,14 @@ def create_app(
     @app.delete("/api/settings/home", response_model=SettingsResponse, tags=["settings"])
     async def delete_home(service: TflService = Depends(svc)) -> SettingsResponse:
         service.clear_home()
+        return await service.get_settings()
+
+    @app.put("/api/settings/places", response_model=SettingsResponse, tags=["settings"])
+    async def put_places(body: list[Place], service: TflService = Depends(svc)) -> SettingsResponse:
+        """Replace the whole list of saved places."""
+        if len(body) > 20:
+            raise HTTPException(400, "That's too many places")
+        await service.set_places(body)
         return await service.get_settings()
 
     @app.get("/api/wifi", response_model=WifiStatus, tags=["settings"])

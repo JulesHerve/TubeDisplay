@@ -24,6 +24,19 @@
       <ul class="rows" id="remote-stations"></ul>
     </section>
 
+    <section id="tab-journey" hidden>
+      <h1>Where to?</h1>
+      <form id="journey-form">
+        <label for="where">Station or postcode</label>
+        <input id="where" type="search" autocomplete="off" autocorrect="off" enterkeyhint="go" maxlength="60">
+      </form>
+      <p class="note" id="journey-note" role="status"></p>
+      <ul class="rows" id="where-results"></ul>
+      <div id="journey"></div>
+      <h2>Your places</h2>
+      <ul class="rows" id="places"></ul>
+    </section>
+
     <section id="tab-stations" hidden>
       <h1>Stations</h1>
       <label for="search">Add a station</label>
@@ -69,6 +82,7 @@
 
   <nav>
     <button type="button" data-tab="remote" aria-current="page">Remote</button>
+    <button type="button" data-tab="journey">Journey</button>
     <button type="button" data-tab="stations">Stations</button>
     <button type="button" data-tab="setup">Set-up</button>
   </nav>

@@ -1,0 +1,458 @@
+{
+ "journeys": [
+  {
+   "startDateTime": "2026-12-29T08:37:00",
+   "arrivalDateTime": "2026-12-29T09:42:00",
+   "duration": 65,
+   "legs": [
+    {
+     "duration": 10,
+     "instruction": {
+      "summary": "Walk to Canary Wharf Underground Station"
+     },
+     "departureTime": "2026-12-29T08:37:00",
+     "arrivalTime": "2026-12-29T08:47:00",
+     "departurePoint": {
+      "commonName": "12 COOKS CLOSE, LONDON",
+      "lat": 51.505399700000005,
+      "lon": -0.0234802
+     },
+     "arrivalPoint": {
+      "commonName": "Canary Wharf Underground Station",
+      "lat": 51.503439924512996,
+      "lon": -0.018723566358
+     },
+     "path": {
+      "stopPoints": []
+     },
+     "routeOptions": [
+      {
+       "name": "",
+       "directions": [
+        ""
+       ],
+       "lineIdentifier": null
+      }
+     ],
+     "mode": {
+      "id": "walking"
+     }
+    },
+    {
+     "duration": 2,
+     "instruction": {
+      "summary": "Jubilee line to Canada Water"
+     },
+     "departureTime": "2026-12-29T08:47:00",
+     "arrivalTime": "2026-12-29T08:49:00",
+     "departurePoint": {
+      "commonName": "Canary Wharf Underground Station",
+      "lat": 51.503439924512996,
+      "lon": -0.018723566358
+     },
+     "arrivalPoint": {
+      "commonName": "Canada Water Underground Station",
+      "lat": 51.497876482398006,
+      "lon": -0.049479688423
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Canada Water Underground Station"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Jubilee",
+       "directions": [
+        "Wembley Park Underground Station"
+       ],
+       "lineIdentifier": {
+        "id": "jubilee",
+        "name": "Jubilee"
+       }
+      }
+     ],
+     "mode": {
+      "id": "tube"
+     }
+    },
+    {
+     "duration": 35,
+     "instruction": {
+      "summary": "Windrush line to West Croydon Rail Station"
+     },
+     "departureTime": "2026-12-29T08:53:00",
+     "arrivalTime": "2026-12-29T09:28:00",
+     "departurePoint": {
+      "commonName": "Canada Water Rail Station",
+      "lat": 51.498018938239,
+      "lon": -0.049934643235000006
+     },
+     "arrivalPoint": {
+      "commonName": "West Croydon Rail Station",
+      "lat": 51.378603457718,
+      "lon": -0.102434517023
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Surrey Quays Rail Station"
+       },
+       {
+        "name": "New Cross Gate Rail Station"
+       },
+       {
+        "name": "Brockley Rail Station"
+       },
+       {
+        "name": "Honor Oak Park Rail Station"
+       },
+       {
+        "name": "Forest Hill Rail Station"
+       },
+       {
+        "name": "Sydenham Rail Station"
+       },
+       {
+        "name": "Penge West Rail Station"
+       },
+       {
+        "name": "Anerley Rail Station"
+       },
+       {
+        "name": "Norwood Junction Rail Station"
+       },
+       {
+        "name": "West Croydon Rail Station"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Windrush",
+       "directions": [
+        "West Croydon Rail Station"
+       ],
+       "lineIdentifier": {
+        "id": "windrush",
+        "name": "Windrush"
+       }
+      }
+     ],
+     "mode": {
+      "id": "overground"
+     }
+    },
+    {
+     "duration": 6,
+     "instruction": {
+      "summary": "Walk to West Croydon Tram Stop"
+     },
+     "departureTime": "2026-12-29T09:31:00",
+     "arrivalTime": "2026-12-29T09:37:00",
+     "departurePoint": {
+      "commonName": "West Croydon Rail Station",
+      "lat": 51.378603457718,
+      "lon": -0.102434517023
+     },
+     "arrivalPoint": {
+      "commonName": "West Croydon Tram Stop",
+      "lat": 51.378942773413,
+      "lon": -0.101730731109
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "West Croydon Tram Stop"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "",
+       "directions": [
+        ""
+       ],
+       "lineIdentifier": null
+      }
+     ],
+     "mode": {
+      "id": "walking"
+     }
+    },
+    {
+     "duration": 5,
+     "instruction": {
+      "summary": "Tramway Tram to East Croydon Tram Stop"
+     },
+     "departureTime": "2026-12-29T09:37:00",
+     "arrivalTime": "2026-12-29T09:42:00",
+     "departurePoint": {
+      "commonName": "West Croydon Tram Stop",
+      "lat": 51.378942773413,
+      "lon": -0.101730731109
+     },
+     "arrivalPoint": {
+      "commonName": "East Croydon Tram Stop",
+      "lat": 51.374970194963,
+      "lon": -0.092454881561
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Wellesley Road Tram Stop"
+       },
+       {
+        "name": "East Croydon Tram Stop"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Tramway Tram",
+       "directions": [
+        "Beckenham Junction Tram Stop"
+       ],
+       "lineIdentifier": {
+        "id": "tram",
+        "name": "Tram"
+       }
+      }
+     ],
+     "mode": {
+      "id": "tram"
+     }
+    }
+   ]
+  },
+  {
+   "startDateTime": "2026-12-29T08:47:00",
+   "arrivalDateTime": "2026-12-29T09:57:00",
+   "duration": 70,
+   "legs": [
+    {
+     "duration": 10,
+     "instruction": {
+      "summary": "Walk to Canary Wharf Underground Station"
+     },
+     "departureTime": "2026-12-29T08:47:00",
+     "arrivalTime": "2026-12-29T08:57:00",
+     "departurePoint": {
+      "commonName": "12 COOKS CLOSE, LONDON",
+      "lat": 51.505399700000005,
+      "lon": -0.0234802
+     },
+     "arrivalPoint": {
+      "commonName": "Canary Wharf Underground Station",
+      "lat": 51.503439924512996,
+      "lon": -0.018723566358
+     },
+     "path": {
+      "stopPoints": []
+     },
+     "routeOptions": [
+      {
+       "name": "",
+       "directions": [
+        ""
+       ],
+       "lineIdentifier": null
+      }
+     ],
+     "mode": {
+      "id": "walking"
+     }
+    },
+    {
+     "duration": 2,
+     "instruction": {
+      "summary": "Jubilee line to Canada Water"
+     },
+     "departureTime": "2026-12-29T08:57:00",
+     "arrivalTime": "2026-12-29T08:59:00",
+     "departurePoint": {
+      "commonName": "Canary Wharf Underground Station",
+      "lat": 51.503439924512996,
+      "lon": -0.018723566358
+     },
+     "arrivalPoint": {
+      "commonName": "Canada Water Underground Station",
+      "lat": 51.497876482398006,
+      "lon": -0.049479688423
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Canada Water Underground Station"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Jubilee",
+       "directions": [
+        "West Hampstead Underground Station"
+       ],
+       "lineIdentifier": {
+        "id": "jubilee",
+        "name": "Jubilee"
+       }
+      }
+     ],
+     "mode": {
+      "id": "tube"
+     }
+    },
+    {
+     "duration": 40,
+     "instruction": {
+      "summary": "Windrush line to West Croydon Rail Station"
+     },
+     "departureTime": "2026-12-29T09:02:00",
+     "arrivalTime": "2026-12-29T09:42:00",
+     "departurePoint": {
+      "commonName": "Canada Water Rail Station",
+      "lat": 51.498018938239,
+      "lon": -0.049934643235000006
+     },
+     "arrivalPoint": {
+      "commonName": "West Croydon Rail Station",
+      "lat": 51.378603457718,
+      "lon": -0.102434517023
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Surrey Quays Rail Station"
+       },
+       {
+        "name": "New Cross Gate Rail Station"
+       },
+       {
+        "name": "Brockley Rail Station"
+       },
+       {
+        "name": "Honor Oak Park Rail Station"
+       },
+       {
+        "name": "Forest Hill Rail Station"
+       },
+       {
+        "name": "Sydenham Rail Station"
+       },
+       {
+        "name": "Penge West Rail Station"
+       },
+       {
+        "name": "Anerley Rail Station"
+       },
+       {
+        "name": "Norwood Junction Rail Station"
+       },
+       {
+        "name": "West Croydon Rail Station"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Windrush",
+       "directions": [
+        "West Croydon Rail Station"
+       ],
+       "lineIdentifier": {
+        "id": "windrush",
+        "name": "Windrush"
+       }
+      }
+     ],
+     "mode": {
+      "id": "overground"
+     }
+    },
+    {
+     "duration": 6,
+     "instruction": {
+      "summary": "Walk to West Croydon Tram Stop"
+     },
+     "departureTime": "2026-12-29T09:46:00",
+     "arrivalTime": "2026-12-29T09:52:00",
+     "departurePoint": {
+      "commonName": "West Croydon Rail Station",
+      "lat": 51.378603457718,
+      "lon": -0.102434517023
+     },
+     "arrivalPoint": {
+      "commonName": "West Croydon Tram Stop",
+      "lat": 51.378942773413,
+      "lon": -0.101730731109
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "West Croydon Tram Stop"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "",
+       "directions": [
+        ""
+       ],
+       "lineIdentifier": null
+      }
+     ],
+     "mode": {
+      "id": "walking"
+     }
+    },
+    {
+     "duration": 5,
+     "instruction": {
+      "summary": "Tramway Tram to East Croydon Tram Stop"
+     },
+     "departureTime": "2026-12-29T09:52:00",
+     "arrivalTime": "2026-12-29T09:57:00",
+     "departurePoint": {
+      "commonName": "West Croydon Tram Stop",
+      "lat": 51.378942773413,
+      "lon": -0.101730731109
+     },
+     "arrivalPoint": {
+      "commonName": "East Croydon Tram Stop",
+      "lat": 51.374970194963,
+      "lon": -0.092454881561
+     },
+     "path": {
+      "stopPoints": [
+       {
+        "name": "Wellesley Road Tram Stop"
+       },
+       {
+        "name": "East Croydon Tram Stop"
+       }
+      ]
+     },
+     "routeOptions": [
+      {
+       "name": "Tramway Tram",
+       "directions": [
+        "Elmers End Tram Stop"
+       ],
+       "lineIdentifier": {
+        "id": "tram",
+        "name": "Tram"
+       }
+      }
+     ],
+     "mode": {
+      "id": "tram"
+     }
+    }
+   ]
+  }
+ ]
+}

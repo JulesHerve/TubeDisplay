@@ -86,6 +86,16 @@ body.kiosk { place-items: start; }
   cursor: pointer;
 }
 .filter:empty { display: none; }
+.plan {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 11);
+  margin-right: calc(var(--u) * -3);
+  cursor: pointer;
+}
+.plan svg { width: calc(var(--u) * 6); height: calc(var(--u) * 6); fill: #c8c8c8; }
 .filter.on { background: var(--line); border-color: var(--line); color: var(--on-line); }
 
 /* ----------------------------------- ---------- walk, crowding, weather */
@@ -239,7 +249,7 @@ body.kiosk { place-items: start; }
 
 @keyframes scroll { to { transform: translateX(var(--shift)); } }
 
-/* -------------------------------------------- next stops, Wi-Fi set-up */
+/* -------------------------------- next stops, journeys, Wi-Fi set-up */
 
 .overlay {
   position: absolute;
@@ -289,3 +299,46 @@ body.kiosk { place-items: start; }
 .message p.error { color: #ff8a75; }
 /* Names, passwords and addresses exactly as they must be typed. */
 .message strong { display: block; font-weight: normal; font-size: calc(var(--u) * 6.67); color: var(--amber); text-transform: none; overflow-wrap: anywhere; }
+
+/* Where to? Rows are 54px tall: big enough for a finger on a resistive screen. */
+.close {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 13);
+  margin-right: calc(var(--u) * -3);
+}
+.places { flex: 1; list-style: none; margin: 0; padding: 0; }
+.places li {
+  height: calc(var(--u) * 11.33);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+  padding: 0 calc(var(--u) * 3);
+  font-size: calc(var(--u) * 6.67);
+}
+.places li + li { border-top: calc(var(--u) * 0.3) solid #262626; }
+.places li:active { background: #2a2a2a; }
+.places span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.places .more { color: #9a9a9a; }
+
+.steps { flex: 1; min-height: 0; list-style: none; margin: 0; padding: calc(var(--u) * 0.6) calc(var(--u) * 3) 0; }
+.steps li { --row: #4a4a4a; display: flex; gap: calc(var(--u) * 2); height: calc(var(--u) * 7); padding-top: calc(var(--u) * 1); }
+.steps li.train { height: calc(var(--u) * 13); }
+.steps time { flex: none; width: 5ch; color: var(--amber); }
+.steps i {
+  flex: none;
+  width: calc(var(--u) * 1.6);
+  height: calc(100% - var(--u) * 1);
+  border-radius: calc(var(--u) * 0.3);
+  background: var(--row);
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.25) rgba(255, 255, 255, 0.22);
+}
+.steps div { flex: 1; min-width: 0; }
+.steps .last { display: flex; gap: calc(var(--u) * 2); }
+.steps .last p { flex: 1; }
+.steps p { margin: 0 0 calc(var(--u) * 1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .side { color: #b0b0b0; }
+.steps .problem { color: var(--amber); }
+.steps em { flex: none; font-style: normal; color: #9a9a9a; }

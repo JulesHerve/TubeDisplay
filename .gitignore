@@ -11,4 +11,6 @@ dist/
 .env
 state.json
 settings.json
+# The voice assistant's downloads (deploy/install-voice.sh)
+/voice/
 *.json.tmp

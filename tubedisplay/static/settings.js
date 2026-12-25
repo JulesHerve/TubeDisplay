@@ -2,7 +2,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-let settings = { home: null, stations: [] };
+let settings = { home: null, stations: [], places: [] };
 let selection = null;
 let open = -1; // which station is being edited
 
@@ -121,6 +121,7 @@ const toConfig = ({ id, name, label, lines }) => ({ id, name, label, lines });
 function apply(next) {
   settings = next;
   renderStations();
+  renderPlaces();
   renderHome();
   if (selection) renderRemote();
 }
@@ -245,6 +246,152 @@ async function search() {
     };
     return el("li", {}, row);
   }));
+}
+
+// ----------------------------------------------------------------- journeys
+
+const POSTCODE = /^[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}$/i;
+
+function renderPlaces() {
+  const saved = settings.places.map((p) => ({ id: `place:${p.name}`, name: p.name, saved: true }));
+  const taken = new Set(settings.places.map((p) => p.to));
+  const others = settings.stations.filter((s) => s.id && !taken.has(s.id)).map((s) => ({ id: s.id, name: nameOf(s) }));
+  const rows = [...saved, ...others].map((place) => {
+    const go = el("button", { type: "button", className: "row" }, el("span", { className: "name", textContent: place.name }));
+    go.onclick = () => plan(place);
+    const row = el("div", { className: "pair" }, go);
+    if (place.saved) {
+      const remove = el("button", { type: "button", className: "quiet", textContent: "Remove" });
+      remove.setAttribute("aria-label", `Remove ${place.name}`);
+      remove.onclick = () => {
+        const before = settings.places;
+        savePlaces(before.filter((p) => p.name !== place.name), `${place.name} removed`, () => savePlaces(before));
+      };
+      row.append(remove);
+    }
+    return el("li", {}, row);
+  });
+  if (!rows.length) rows.push(el("li", {}, el("p", { className: "note", textContent: "Look up a journey, then save it here." })));
+  $("places").replaceChildren(...rows);
+}
+
+async function savePlaces(places, done, undo) {
+  try {
+    apply(await api("PUT", "/api/settings/places", places));
+    if (done) toast(done, undo);
+    return true;
+  } catch (error) {
+    toast(error.message);
+    return false;
+  }
+}
+
+let whereTimer = 0;
+let whereCount = 0;
+$("where").oninput = () => {
+  clearTimeout(whereTimer);
+  whereTimer = setTimeout(findWhere, 350);
+};
+$("journey-form").onsubmit = (e) => {
+  e.preventDefault();
+  clearTimeout(whereTimer);
+  findWhere(true);
+};
+
+async function findWhere(go = false) {
+  const mine = ++whereCount;
+  const text = $("where").value.trim();
+  $("where-results").replaceChildren();
+  note("journey-note", "");
+  if (text.length < 2) return;
+  if (POSTCODE.test(text)) {
+    if (go) plan({ id: text, name: text.toUpperCase() });
+    else note("journey-note", "Press Go for this postcode");
+    return;
+  }
+  let found;
+  try {
+    found = await api("GET", `/api/stations/search?q=${encodeURIComponent(text)}`);
+  } catch (error) {
+    if (mine === whereCount) note("journey-note", error.message, true);
+    return;
+  }
+  if (mine !== whereCount) return;
+  if (!found.length) return note("journey-note", `No station matches “${text}”. For anywhere else, use its postcode.`);
+  if (go && found.length === 1) return plan(found[0]);
+  $("where-results").replaceChildren(...found.slice(0, 6).map((s) => {
+    const row = el("button", { type: "button", className: "row" }, el("span", { className: "name", textContent: s.name }));
+    row.onclick = () => plan(s);
+    return el("li", {}, row);
+  }));
+}
+
+let planCount = 0;
+async function plan(place) {
+  const mine = ++planCount;
+  whereCount += 1;
+  $("where").value = "";
+  $("where").blur();
+  $("where-results").replaceChildren();
+  $("journey").replaceChildren();
+  note("journey-note", `Asking TfL about ${place.name}`);
+  scrollTo(0, 0);
+  let result;
+  try {
+    result = await api("GET", `/api/journeys?to=${encodeURIComponent(place.id)}`);
+  } catch (error) {
+    if (mine === planCount) note("journey-note", error.message, true);
+    return;
+  }
+  if (mine !== planCount) return;
+  note("journey-note", "");
+  const show = el("button", { type: "button", className: "primary", textContent: "Show on the display" });
+  show.onclick = async () => {
+    try {
+      await api("POST", "/api/journeys/show", { to: place.id });
+      toast("It's on the display");
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  const actions = el("div", { className: "actions" }, show);
+  if (!place.id.startsWith("place:") && !settings.places.some((p) => p.to === place.id)) {
+    const save = el("button", { type: "button", textContent: "Save this place" });
+    save.onclick = () => save.replaceWith(saveForm(place));
+    actions.append(save);
+  }
+  $("journey").replaceChildren(el("h2", { textContent: `To ${result.name}` }), ...result.options.map(option), actions);
+}
+
+function saveForm(place) {
+  const name = el("input", { maxLength: 30, value: POSTCODE.test(place.id) ? "" : place.name, required: true, id: "place-name" });
+  const form = el("form", {},
+    el("label", { htmlFor: "place-name", textContent: "Call it" }),
+    el("div", { className: "field" }, name, el("button", { className: "primary", textContent: "Save" })));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const places = [...settings.places, { name: name.value.trim(), to: place.id }];
+    if (await savePlaces(places, `${name.value.trim()} saved`)) form.remove();
+  };
+  setTimeout(() => name.focus());
+  return form;
+}
+
+function option(o) {
+  const inHours = o.leave_in >= 60;
+  const leave = o.day ? `Leave ${o.day} at ${o.leave}` : o.leave_in < 1 ? "Leave now" : inHours ? `Leave at ${o.leave}` : `Leave in ${o.leave_in} min`;
+  const steps = o.steps.map((s) => {
+    const text = el("div", {}, s.kind === "walk" ? `Walk to ${s.to}` : `${s.line_name} to ${s.to}`);
+    const more = [s.kind === "train" && s.towards ? `Towards ${s.towards}` : "", s.stops ? `${s.stops} ${s.stops === 1 ? "stop" : "stops"}` : "", `${s.minutes} min`];
+    text.append(el("small", { textContent: more.filter(Boolean).join(", ") }));
+    if (s.problem) text.append(el("small", { className: "problem", textContent: s.problem }));
+    const bar = el("i");
+    if (s.colour) bar.style.setProperty("--line", s.colour);
+    return el("li", {}, el("time", { textContent: s.departs }), bar, text);
+  });
+  steps.push(el("li", {}, el("time", { textContent: o.arrive }), el("i"), el("div", { textContent: "Arrive" })));
+  return el("div", { className: "option" },
+    el("h3", {}, leave, el("span", { textContent: `${o.minutes} min` })), el("ol", {}, ...steps));
 }
 
 // --------------------------------------------------------------------- home

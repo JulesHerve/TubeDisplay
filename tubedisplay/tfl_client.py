@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -59,13 +60,23 @@ class TflClient:
             f"/Line/Mode/{','.join(modes)}/Status", startDate=start, endDate=end
         )
 
-    async def journeys(self, origin: str, stop_id: str, walking: bool = False) -> dict:
-        """Journey Planner. `origin` is a postcode or "lat,lon". An unrecognised
-        origin comes back as a disambiguation result with no "journeys"."""
-        params = {"mode": "walking"} if walking else {}
+    async def journeys(
+        self, origin: str, to: str, modes: list[str] | None = None, depart: datetime | None = None
+    ) -> dict:
+        """Journey Planner. `origin` is a postcode or "lat,lon"; `to` is a station's
+        Naptan ID or ICS code (not a hub's ID), or a postcode. An unrecognised
+        place comes back as a disambiguation result with no "journeys"; when
+        nothing runs for some hours, TfL answers 404. `depart` is London time."""
+        params: dict[str, str] = {"mode": ",".join(modes)} if modes else {}
+        if depart:
+            params |= {"date": f"{depart:%Y%m%d}", "time": f"{depart:%H%M}", "timeIs": "Departing"}
         return await self._get(
-            f"/Journey/JourneyResults/{quote(origin, safe=',')}/to/{quote(stop_id, safe='')}", **params
+            f"/Journey/JourneyResults/{quote(origin, safe=',')}/to/{quote(to, safe='')}", **params
         )
+
+    async def stops_by_mode(self, mode: str) -> list[dict]:
+        """Every stop, entrance and platform: some megabytes."""
+        return (await self._get(f"/StopPoint/Mode/{quote(mode, safe='')}"))["stopPoints"]
 
     async def crowding(self, stop_id: str) -> dict:
         return await self._get(f"/crowding/{quote(stop_id, safe='')}/Live")

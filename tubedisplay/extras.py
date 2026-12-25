@@ -173,7 +173,7 @@ class Extras:
         async def fetch() -> int | None:
             async def one(stop_id: str) -> int | None:
                 try:
-                    data = await self.client.journeys(f"{home.lat},{home.lon}", stop_id, walking=True)
+                    data = await self.client.journeys(f"{home.lat},{home.lon}", stop_id, modes=["walking"])
                 except TflNotFound:  # too far
                     return None
                 times = [j["duration"] for j in data.get("journeys") or [] if len(j["legs"]) == 1]

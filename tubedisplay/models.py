@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -188,6 +189,63 @@ class HomeUpdate(BaseModel):
     postcode: str
 
 
+class Place(BaseModel):
+    """Somewhere you go often: a name for a station or a postcode."""
+
+    name: str = Field(min_length=1, max_length=30)
+    to: str  # a station's TfL ID, or a postcode
+
+
+class Destination(BaseModel):
+    id: str  # for `to` in the journey calls
+    name: str
+    kind: str  # place | station
+
+
+class JourneyStep(BaseModel):
+    kind: str  # walk | train
+    to: str
+    departs: str  # London time, "08:34"
+    arrives: str
+    minutes: int
+    # Trains only:
+    from_: str | None = Field(None, serialization_alias="from")
+    line_id: str | None = None
+    line_name: str | None = None
+    mode: str | None = None
+    colour: str | None = None
+    text_colour: str | None = None
+    towards: str | None = None
+    stops: int | None = None
+    problem: str | None = None  # "Severe Delays", if the line has trouble now
+
+
+class JourneyOption(BaseModel):
+    leave: str  # London time
+    arrive: str
+    day: str | None  # "tomorrow" or "Monday"; None = today
+    leave_in: int  # minutes from now
+    minutes: int
+    changes: int
+    steps: list[JourneyStep]
+
+
+class JourneyPlan(BaseModel):
+    name: str
+    options: list[JourneyOption]
+
+
+class JourneyRequest(BaseModel):
+    to: str = Field(min_length=1, max_length=60)  # a Destination.id, a station ID or a postcode
+
+
+class VoiceUpdate(BaseModel):
+    """What the voice assistant is doing, for the screen."""
+
+    state: Literal["idle", "listening", "thinking", "message"]
+    text: str = Field("", max_length=200)
+
+
 class SettingsStation(BaseModel):
     id: str | None
     name: str | None  # as given in config.yaml, for stations not yet looked up
@@ -202,6 +260,7 @@ class SettingsStation(BaseModel):
 class SettingsResponse(BaseModel):
     home: str | None  # postcode
     stations: list[SettingsStation]
+    places: list[Place] = []
 
 
 class DisplayResponse(BaseModel):

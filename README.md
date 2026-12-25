@@ -23,6 +23,10 @@ The JSON API can also drive other displays (e-ink, LED matrix, microcontrollers)
 - **At a glance**: each train's platform, how busy the station is, the weather, the walk from
   home, and closures planned for the coming week.
 - **Next stops**: hold a finger on a train to see where it calls and when.
+- **Journey planner**: tap the arrow at the top right and pick a place for the best trains from
+  home, and when to leave.
+- **"Hey Tube"** (optional): ask for a journey out loud. Needs a USB microphone and a speaker; see
+  [docs/VOICE.md](docs/VOICE.md).
 - **Phone page**: add stations, set your home postcode, control the display and change its
   Wi-Fi from your phone, at `http://<the Pi's address>:8000/settings`.
 - **Keeps working through outages**: if TfL can't be reached, the last good data is served and
@@ -64,11 +68,13 @@ Optional GPIO buttons are described in [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## The phone page
 
-Open `/settings` on a phone on the same Wi-Fi. It has three tabs:
+Open `/settings` on a phone on the same Wi-Fi. It has four tabs:
 
 <img src="docs/screenshots/phone-remote.png" width="260" alt="The phone page's remote control">
 
 - **Remote** picks the station and line on the display, and steps through its trains.
+- **Journey** plans a journey from home to any station or postcode, puts it on the display, and
+  saves places you go often.
 - **Stations** adds (by searching), renames, reorders and removes stations, and picks which lines
   to show at each.
 - **Set-up** takes your home postcode, for walking times and the weather, and changes the Pi's
@@ -86,12 +92,20 @@ hotspot, `TubeDisplay`, after two minutes with no network. The screen shows the 
 address to open. It looks for the usual Wi-Fi again every five minutes, so a router restart sorts
 itself out.
 
+## Journeys
+
+<img src="docs/screenshots/journey-480x320.png" width="480" alt="A journey on the display: when to leave, each train, and when you arrive">
+
+Tap the arrow at the top right, then a place. Each tap shows more of the journey, then another way
+of getting there. Add places on the phone page's **Journey** tab.
+
 ### Where the extras come from
 
 | | Source | Limits |
 | --- | --- | --- |
 | Platforms, next stops | TfL arrivals, filled in with timetabled journey times | Some trains have no platform until they are close |
 | Walking times | TfL Journey Planner; walks too long for it are estimated from the distance | Needs a home postcode |
+| Journeys | TfL Journey Planner, without buses or National Rail | Needs a home postcode. Up to three ways are shown |
 | Crowding | TfL, compared with the station's usual peak | Mostly Tube stations |
 | Planned closures | TfL, for the next 7 days | This station's lines only |
 | Weather | [Open-Meteo](https://open-meteo.com), given your area to the nearest km or so | `weather: false` in `config.yaml` turns it off |
@@ -135,7 +149,10 @@ If the display is a separate device on your network, set `host: 0.0.0.0` in `con
 | GET | `/api/arrivals` | Departures for the current selection |
 | GET | `/api/arrivals/{id}` | Departures for any station. `?line=victoria&limit=5` |
 | GET | `/api/trains/{id}/stops` | Next stops of a train on the current board (`id` from its departure entry) |
-| GET, PUT | `/api/settings` · `/stations` · `/home` | What the phone page saves. PUT the whole station list, or `{"postcode": "…"}` |
+| GET | `/api/journeys/destinations` | Saved places and stations to plan journeys to |
+| GET | `/api/journeys?to=…` | Ways there from home: a destination's `id`, a station ID or a postcode |
+| POST | `/api/journeys/show` | The same, and shows it on the display: `{"to": "…"}` |
+| GET, PUT | `/api/settings` · `/stations` · `/places` · `/home` | What the phone page saves. PUT the whole station list, or `{"postcode": "…"}` |
 | GET, POST | `/api/wifi` · `/networks` · `/connect` | Wi-Fi status, scan and connect (Pi only) |
 | GET | `/api/selection` | What's currently selected |
 | PUT | `/api/selection` | `{"station_id": "HUBSRA", "line": "dlr"}` or `{"favourite": 1}`; omit `line` for all lines |
@@ -187,6 +204,8 @@ tubedisplay/
   service.py     polling, caching, station resolution, selection state
   extras.py      walking, crowding, weather, closures, next stops
   background.py  cache that refreshes without making the display wait
+  journeys.py    journeys from home; stations.json lists every station
+  voice/         the "Hey Tube" assistant, a separate program
   user_settings.py  what the phone page saves (settings.json)
   wifi.py        Wi-Fi set-up and hotspot, through NetworkManager
   names.py       tidies TfL's station and platform names

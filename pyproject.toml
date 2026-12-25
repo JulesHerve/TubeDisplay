@@ -21,16 +21,17 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 pi = ["gpiozero>=2.0"]
+voice = ["vosk>=0.3.45"]
 
 [project.scripts]
 tubedisplay = "tubedisplay.__main__:main"
 tubedisplay-preview = "tubedisplay.preview:main"
 
 [tool.setuptools]
-packages = ["tubedisplay"]
+packages = ["tubedisplay", "tubedisplay.voice"]
 
 [tool.setuptools.package-data]
-tubedisplay = ["static/*", "static/fonts/*"]
+tubedisplay = ["static/*", "static/fonts/*", "stations.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

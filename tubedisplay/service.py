@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -14,6 +13,7 @@ from typing import Any, Callable
 
 from .config import INPUT_ACTIONS, Settings, StationConfig
 from .extras import Extras, WeatherClient
+from .journeys import JourneyPlanner, find_station, journeys_from_now, parse_postcode
 from .lines import (
     CATEGORY_RANK,
     MODE_NAMES,
@@ -25,10 +25,13 @@ from .lines import (
 from .models import (
     Arrival,
     ArrivalsResponse,
+    Destination,
     DisplayResponse,
     Home,
+    JourneyPlan,
     Line,
     LineStatusEntry,
+    Place,
     SearchResult,
     Selection,
     SettingsResponse,
@@ -139,6 +142,7 @@ class TflService:
         self._tasks: list[asyncio.Task] = []
         self._subscribers: set[asyncio.Queue] = set()
         self.extras = Extras(client, weather, settings.modes, self._now, self._mono)
+        self.journeys = JourneyPlanner(client, settings.modes, self._now)
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -600,19 +604,24 @@ class TflService:
     def home(self) -> Home | None:
         return self.store.data.home
 
-    async def set_home(self, postcode: str) -> None:
-        postcode = re.sub(r"\s+", "", postcode).upper()
-        if not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}", postcode):
+    async def _locate(self, text: str) -> Home:
+        """Look up a postcode, or raise ValueError saying what is wrong with it."""
+        postcode = parse_postcode(text)
+        if not postcode:
             raise ValueError("That doesn't look like a full UK postcode")
         # TfL turns the postcode into a place as part of planning a journey, so
         # ask for one to somewhere that always exists.
         try:
-            data = await self.client.journeys(postcode, "940GZZLUKSX")
+            data = await journeys_from_now(
+                self.client, postcode.replace(" ", ""), "940GZZLUKSX", self.journeys.modes, self._now()
+            )
             point = data["journeys"][0]["legs"][0]["departurePoint"]
-            lat, lon = float(point["lat"]), float(point["lon"])
+            return Home(postcode=postcode, lat=float(point["lat"]), lon=float(point["lon"]))
         except (TflNotFound, KeyError, IndexError, TypeError, ValueError) as exc:
             raise ValueError("TfL doesn't know that postcode") from exc
-        home = Home(postcode=f"{postcode[:-3]} {postcode[-3:]}", lat=lat, lon=lon)
+
+    async def set_home(self, postcode: str) -> None:
+        home = await self._locate(postcode)
         self.store.data.home = home
         self.store.save()
         # Have the walks ready for the reply, unless TfL is being slow.
@@ -673,7 +682,65 @@ class TflService:
                     error=f.error,
                 )
             )
-        return SettingsResponse(home=self.home.postcode if self.home else None, stations=stations)
+        return SettingsResponse(
+            home=self.home.postcode if self.home else None,
+            stations=stations,
+            places=self.store.data.places,
+        )
+
+    # ------------------------------------------------------------------- journeys
+
+    async def set_places(self, places: list[Place]) -> None:
+        """Replace the saved places, checking any that are new."""
+        known = {p.to for p in self.store.data.places}
+        checked: list[Place] = []
+        for place in places:
+            name = place.name.strip()
+            if not name:
+                raise ValueError("Give the place a name")
+            if any(p.name.lower() == name.lower() for p in checked):
+                raise ValueError(f"You already have a place called {name}")
+            to = place.to.strip()
+            if to not in known:
+                if not find_station(to):
+                    to = (await self._locate(to)).postcode
+            checked.append(Place(name=name, to=to))
+        self.store.data.places = checked
+        self.store.save()
+        self.publish({"type": "places"})
+
+    async def destinations(self) -> list[Destination]:
+        """What the screen offers: saved places, then the stations on the display."""
+        found = [Destination(id=f"place:{p.name}", name=p.name, kind="place") for p in self.store.data.places]
+        taken = {p.to for p in self.store.data.places}
+        for f in await self.favourites():
+            if f.station and f.station.id not in taken:
+                taken.add(f.station.id)
+                found.append(Destination(id=f.station.id, name=f.station.name, kind="station"))
+        return found
+
+    async def plan_journey(self, to: str) -> JourneyPlan:
+        name = None
+        if to.startswith("place:"):
+            wanted = to.removeprefix("place:").lower()
+            place = next((p for p in self.store.data.places if p.name.lower() == wanted), None)
+            if place is None:
+                raise StationNotFound("That place isn't saved any more")
+            name, to = place.name, place.to
+        if postcode := parse_postcode(to):
+            target = postcode
+            name = name or postcode
+        elif station := find_station(to):
+            target = station["ics"]
+            label = next((f.station.name for f in self._resolved_favourites() if f.station.id == to), None)
+            name = name or label or station["name"]
+        else:
+            raise StationNotFound(f"no station with ID '{to}'")
+        try:
+            status = await self._status_lines()
+        except TflError:
+            status = []  # the journey is still worth having
+        return await self.journeys.plan(self.home, target, name, status)
 
     # ---------------------------------------------------------------- persistence
 

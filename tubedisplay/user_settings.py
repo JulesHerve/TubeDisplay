@@ -15,7 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from .config import StationConfig
-from .models import Home
+from .models import Home, Place
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 class UserSettings(BaseModel):
     stations: list[StationConfig] | None = None  # None = use config.yaml's
     home: Home | None = None
+    places: list[Place] = []
     hotspot_password: str | None = None
 
 
