@@ -89,7 +89,7 @@ def live(*trips):
 
 
 class World:
-    """LTA, S3 and OneMap."""
+    """LTA and S3."""
 
     def __init__(self):
         self.asked, self.zip, self.live = [], feed(), None
@@ -101,10 +101,6 @@ class World:
         if host == "files.example":
             assert "accountkey" not in request.headers
             return httpx.Response(200, content=self.zip if path == "zip" else self.live)
-        if host == "www.onemap.gov.sg":
-            assert "accountkey" not in request.headers
-            hit = {"ADDRESS": "1 STADIUM DRIVE SINGAPORE 397629", "LATITUDE": "1.30", "LONGITUDE": "103.87"}
-            return httpx.Response(200, json={"results": [hit] if "397629" in request.url.params["searchVal"] else []})
         assert request.headers["accountkey"] == "secret"
         link = lambda name: httpx.Response(200, json={
             "odata.metadata": "https://datamall2.mytransport.sg/$metadata", "value": [{"Link": f"https://files.example/{name}"}]})  # fmt: skip
@@ -243,9 +239,8 @@ async def test_alerts(city, world):
 
 
 async def test_home(city):
-    assert (await city.find_home("397629")).lat == 1.30
-    with pytest.raises(ValueError):
-        await city.find_home("nowhere")
+    with pytest.raises(ValueError, match="coordinates"):
+        await city.find_home("397629")
 
 
 def test_the_link_is_found_however_it_is_wrapped():

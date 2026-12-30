@@ -63,7 +63,7 @@ see its next stops. After 30 seconds the display goes back to the next train. Ke
 | Next stops | The timetable, with live changes |  |
 | Station codes, Chinese names | A table in `stations.py` | Four Sengkang LRT stations have no Chinese name there yet |
 | Crowding | LTA station crowd density | Low, moderate or high, every 10 minutes |
-| Walking time | OneMap address search, then an estimate | A straight line plus 30%, at 80 metres a minute |
+| Walking time | Your home's coordinates, then an estimate | A straight line plus 30%, at 80 metres a minute |
 | Weather | [Open-Meteo](https://open-meteo.com), given your area to the nearest km or so | `weather: false` in `config.yaml` turns it off |
 
 The backend refreshes every 60s for live updates and alerts, 5 minutes for crowding, once a day for the timetable, and only for the station on screen.

@@ -91,14 +91,14 @@ class City(Provider):
     base_url = "https://datamall2.mytransport.sg/ltaodataservice"
     arrivals_interval = 60
     status_interval = 60
-    home_hint = "Postal code or address"
-    home_service = "OneMap"
+    home_hint = "Coordinates, copied from a map app"
+    home_service = ""
     timetable_file = Path("gtfs.sqlite")
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         # The files LTA links to are on another company's servers, which must not
-        # be sent the key; nor must OneMap.
+        # be sent the key.
         self._files = httpx.AsyncClient(
             timeout=60.0, headers={"User-Agent": "TubeDisplay/0.1"}, transport=self._transport
         )
@@ -341,16 +341,5 @@ class City(Provider):
     # -- home ------------------------------------------------------------------
 
     async def find_home(self, text: str) -> Home:
-        try:
-            response = await self._files.get(
-                "https://www.onemap.gov.sg/api/common/elastic/search",
-                params={"searchVal": text, "returnGeom": "Y", "getAddrDetails": "Y", "pageNum": 1},
-            )
-            response.raise_for_status()
-            results = response.json().get("results") or []
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ApiError("OneMap could not be reached") from exc
-        if not results:
-            raise ValueError("That address wasn't found. Try your postal code")
-        first = results[0]
-        return Home(address=first["ADDRESS"].title(), lat=float(first["LATITUDE"]), lon=float(first["LONGITUDE"]))
+        # OneMap's address search is only for registered users.
+        raise ValueError("Copy the coordinates from a map app, like 1.2931, 103.8520")
