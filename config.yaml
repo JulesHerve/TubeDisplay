@@ -27,7 +27,7 @@ weather: true
 #   lines: only show these lines, e.g. [RD]
 stations:
   - name: Metro Center
-  - name: Gallery Place
+  - name: Gallery Pl
   - name: Union Station
 
 # Buttons (optional, Raspberry Pi only): the touchscreen does everything, but

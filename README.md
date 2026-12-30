@@ -59,7 +59,7 @@ see its next stops. After 30 seconds the display goes back to the next train. Ke
 | --- | --- | --- |
 | Departures, cars, ARR/BRD | WMATA next-train predictions | Trains not in service are left out |
 | Disruptions | WMATA rail incidents | This station's lines only. WMATA's API has no list of planned work |
-| Next stops | WMATA's usual journey times | Estimated, not this train's own predictions |
+| Next stops | The order of the stations is in `city.py`; WMATA's usual journey times | Estimated, not this train's own predictions |
 | Crowding | **Not shown** | WMATA's API has no crowding data |
 | Walking time | US Census Bureau address finder, then an estimate | A straight line plus 30%, at 80 metres a minute |
 | Weather | [Open-Meteo](https://open-meteo.com), given your area to the nearest km or so | `weather: false` in `config.yaml` turns it off |

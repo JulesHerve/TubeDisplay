@@ -29,6 +29,34 @@ def line_codes(text: str | None) -> list[str]:
     return [code for code in re.split(r"[;,\s]+", text or "") if code in LINES]
 
 
+def _run(line: str, first: int, last: int) -> list[str]:
+    step = 1 if last >= first else -1
+    return [f"{line}{n:02}" for n in range(first, last + step, step)]
+
+
+# The platforms along each line. WMATA's own path service (jPath) sends trains for
+# Vienna the wrong way and leaves out most of the Blue and Orange lines.
+_ROSSLYN_STADIUM = [*_run("C", 5, 1), *_run("D", 1, 8)]
+_LARGO, _NEW_CARROLLTON = _run("G", 1, 5), _run("D", 9, 13)
+_SILVER = [*_run("N", 12, 6), *_run("N", 4, 1), *_run("K", 5, 1), *_ROSSLYN_STADIUM]
+ROUTES = {
+    "RD": [[*_run("A", 15, 1), *_run("B", 1, 3), "B35", *_run("B", 4, 11)]],
+    "OR": [[*_run("K", 8, 1), *_ROSSLYN_STADIUM, *_NEW_CARROLLTON]],
+    "SV": [[*_SILVER, *_LARGO], [*_SILVER, *_NEW_CARROLLTON]],
+    "BL": [["J03", "J02", *_run("C", 13, 6), *_ROSSLYN_STADIUM, *_LARGO]],
+    "YL": [[*_run("C", 15, 7), *_run("F", 3, 1), *_run("E", 1, 10)]],
+    "GR": [[*_run("F", 11, 1), *_run("E", 1, 10)]],
+}
+_SHORTER = {"E01": "Mt Vernon Sq"}
+
+
+def is_short_for(short: str, name: str) -> bool:
+    """"New Crlton" for New Carrollton: the same letters, with some left out."""
+    short, letters = (re.sub(r"[^a-z0-9]", "", fold(t)) for t in (short, name))
+    rest = iter(letters)
+    return bool(short) and short[0] == letters[:1] and all(c in rest for c in short)
+
+
 class City(Provider):
     name = "WMATA"
     city = "Washington"
@@ -45,7 +73,6 @@ class City(Provider):
         self._stations: list[Station] = []
         self._codes: dict[str, str] = {}  # platform code -> name
         self._loading = asyncio.Lock()
-        self._paths: dict[tuple[str, str], list[dict]] = {}
         self._times: dict[str, dict[str, float]] = {}
 
     def auth(self) -> dict[str, str]:
@@ -97,6 +124,7 @@ class City(Provider):
     # -- departures ------------------------------------------------------------
 
     async def trains(self, station: Station) -> list[Train]:
+        await self._all_stations()  # for their names
         raw = await self.get(f"/StationPrediction.svc/json/GetPrediction/{','.join(station.stop_ids)}")
         trains = []
         for i, t in enumerate(raw.get("Trains") or []):
@@ -106,31 +134,39 @@ class City(Provider):
                 continue
             whole = int(minutes) if minutes.isdigit() else 0
             cars = t.get("Car")
+            to, destination = self._destination(line.id, t)
             trains.append(
                 Train(
-                    id=f"{t.get('LocationCode')}-{t.get('Group')}-{line.id}-{t.get('DestinationCode')}-{i}",
+                    id=f"{t.get('LocationCode')}-{t.get('Group')}-{line.id}-{to}-{i}",
                     line=line,
-                    destination=t.get("DestinationName") or t.get("Destination") or line.name,
+                    destination=destination or line.name,
                     seconds=whole * 60,
                     minutes=whole,
                     word=None if minutes.isdigit() else minutes,
                     cars=cars if cars and cars.isdigit() else None,
-                    data={"from": t.get("LocationCode"), "to": t.get("DestinationCode")},
+                    data={"from": t.get("LocationCode"), "to": to},
                 )
             )
         return sorted(trains, key=lambda t: (t.minutes, t.word != "BRD"))
 
+    def _destination(self, line: str, train: dict) -> tuple[str | None, str | None]:
+        """(platform code, name). WMATA often gives just an abbreviation."""
+        code, text = train.get("DestinationCode"), train.get("DestinationName") or train.get("Destination")
+        if not code and text:
+            on_line = {c: self._codes[c] for route in ROUTES[line] for c in route if c in self._codes}
+            matches = [c for c, name in on_line.items() if is_short_for(text, name)]
+            ends = {route[i] for route in ROUTES[line] for i in (0, -1)}
+            code = min(matches, key=lambda c: (c not in ends, len(on_line[c])), default=None)
+        return code, _SHORTER.get(code) or self._codes.get(code) or text
+
     async def calls(self, train: Train, station: Station, seconds: float) -> list[Call]:
         """The stations between here and the destination, at the usual journey times."""
         start, end = train.data["from"], train.data["to"]
-        if not end:  # WMATA leaves the code out for some trains
-            wanted = fold(train.destination)
-            end = next((s.stop_ids[0] for s in await self._all_stations() if fold(s.name) == wanted), None)
-        if not start or not end:
+        route = next((r for r in ROUTES[train.line.id] if start in r and end in r), None)
+        if not route:
             return []
-        if (start, end) not in self._paths:
-            path = await self.get("/Rail.svc/json/jPath", FromStationCode=start, ToStationCode=end)
-            self._paths[start, end] = path.get("Path") or []
+        here, there = route.index(start), route.index(end)
+        ahead = route[here + 1 : there + 1] if there > here else route[there:here][::-1]
         if start not in self._times:
             info = await self.get("/Rail.svc/json/jSrcStationToDstStationInfo", FromStationCode=start)
             self._times[start] = {
@@ -138,9 +174,9 @@ class City(Provider):
             }
         times = self._times[start]
         return [
-            Call(stop["StationName"], seconds + times[stop["StationCode"]] * 60, estimated=True)
-            for stop in self._paths[start, end]
-            if stop["StationCode"] != start and stop["StationCode"] in times
+            Call(self._codes[code], seconds + times[code] * 60, estimated=True)
+            for code in ahead
+            if code in times and code in self._codes
         ]
 
     # -- disruptions -----------------------------------------------------------

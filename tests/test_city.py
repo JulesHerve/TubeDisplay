@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from tubedisplay.city import City, line_codes
+from tubedisplay.city import ROUTES, City, is_short_for, line_codes
 from tubedisplay.provider import ApiError
 
 
@@ -29,11 +29,14 @@ RESPONSES = {
             stop("A02", "Farragut North", "RD"),
             stop("A15", "Shady Grove", "RD"),
             stop("D13", "New Carrollton", "OR"),
+            stop("C02", "McPherson Square", "BL", "OR", "SV"),
+            stop("K08", "Vienna/Fairfax-GMU", "OR"),
         ]
     },
     "/StationPrediction.svc/json/GetPrediction/A01,C01": {
         "Trains": [
-            predicted("OR", "3", "New Carrollton", None, "-", "C01"),
+            predicted("OR", "3", "New Crlton", None, "-", "C01"),
+            predicted("OR", "6", "Vienna/Fairfax-GMU", "K08", "8", "C01"),
             predicted("RD", "ARR"),
             predicted("RD", "BRD"),
             predicted("No", "2", "No Passenger", None),
@@ -47,14 +50,11 @@ RESPONSES = {
             {"Description": "No train service at two stations.", "IncidentType": "Alert", "LinesAffected": "BL; OR; SV;"},
         ]
     },
-    "/Rail.svc/json/jPath": {
-        "Path": [
-            {"DistanceToPrev": 0, "LineCode": "RD", "SeqNum": 1, "StationCode": "A01", "StationName": "Metro Center"},
-            {"DistanceToPrev": 4178, "LineCode": "RD", "SeqNum": 2, "StationCode": "A02", "StationName": "Farragut North"},
-        ]
-    },
     "/Rail.svc/json/jSrcStationToDstStationInfo": {
-        "StationToStationInfos": [{"SourceStation": "A01", "DestinationStation": "A02", "RailTime": 2}]
+        "StationToStationInfos": [
+            {"SourceStation": "A01", "DestinationStation": code, "RailTime": minutes}
+            for code, minutes in {"A02": 2, "A15": 34, "C02": 1, "K08": 29, "D13": 28}.items()
+        ]
     },
 }
 
@@ -88,22 +88,40 @@ async def test_two_level_stations_are_one(city):
 
 async def test_board(city):
     trains = await city.trains(await city.station("A01"))
+    assert trains[2].destination == "New Carrollton"
     assert [(t.line.id, t.word, t.minutes, t.cars) for t in trains] == [
         ("RD", "BRD", 0, "8"),
         ("RD", "ARR", 0, "8"),
         ("OR", None, 3, None),
+        ("OR", None, 6, "8"),
     ]
 
 
 async def test_next_stops(city):
     station = await city.station("A01")
-    red = (await city.trains(station))[0]
-    assert [(c.name, c.seconds) for c in await city.calls(red, station, 60)] == [("Farragut North", 180)]
-    # New Carrollton trains come without a destination code
-    orange = (await city.trains(station))[2]
-    await city.calls(orange, station, 60)
-    path = [r for r in city.asked if r.url.path.endswith("jPath")][-1]
-    assert dict(path.url.params) == {"FromStationCode": "C01", "ToStationCode": "D13"}
+    red, _, east, west = await city.trains(station)
+    assert [(c.name, c.seconds) for c in await city.calls(red, station, 60)] == [
+        ("Farragut North", 180),
+        ("Shady Grove", 60 + 34 * 60),
+    ]
+    assert [c.name for c in await city.calls(east, station, 60)] == ["New Carrollton"]
+    assert [c.name for c in await city.calls(west, station, 60)] == ["McPherson Square", "Vienna/Fairfax-GMU"]
+
+
+def test_abbreviations():
+    for short, name in (("NewCrlton", "New Carrollton"), ("Shady Grv", "Shady Grove"), ("Hntingtn", "Huntington")):
+        assert is_short_for(short, name)
+    assert not is_short_for("Branch Av", "Greenbelt") and not is_short_for("", "Greenbelt")
+
+
+def test_routes():
+    assert {line: [len(r) for r in routes] for line, routes in ROUTES.items()} == {
+        "RD": [27], "OR": [26], "SV": [34, 34], "BL": [28], "YL": [22], "GR": [21]
+    }  # fmt: skip
+
+
+async def test_a_name_that_is_nearly_right(city):
+    assert [s.name for s in await city.search("Metro Centre")] == ["Metro Center"]
 
 
 async def test_incidents(city):
