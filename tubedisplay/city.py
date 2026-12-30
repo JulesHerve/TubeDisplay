@@ -65,6 +65,9 @@ def local_time(text: str | None) -> datetime | None:
         return None
 
 
+LONG_MESSAGE = 260
+
+
 class City(Provider):
     name = "PRIM"
     city = "Paris"
@@ -204,16 +207,18 @@ class City(Provider):
             if not about or d.get("severity") not in ("BLOQUANTE", "PERTURBEE"):
                 continue
             title, message = clean_text(d.get("title")), clean_text(d.get("message"))
-            text = title or message
+            # The title doesn't say where or when ("Arrêt non desservi"); the message does.
+            text = message if message and len(message) <= LONG_MESSAGE else title
             if not text or not (period := self._period(d.get("applicationPeriods") or [])):
                 continue
-            if not re.search(r"\b(ligne|m[ée]tro)\b", text, re.IGNORECASE):
+            if not re.search(rf"\b(ligne|m[ée]tro)\s+{about[0].id}\b", text, re.IGNORECASE):
                 text = f"{about[0].name} : {text}"
             found.append(
                 Notice(
                     lines=about,
                     text=text,
-                    category="severe" if d["severity"] == "BLOQUANTE" else "minor",
+                    # "BLOQUANTE" is also said of a single closed station.
+                    category="severe" if d["severity"] == "BLOQUANTE" and "desservi" not in (title or "") else "minor",
                     starts=period[0],
                     ends=period[1],
                 )

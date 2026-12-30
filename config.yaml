@@ -28,7 +28,7 @@ weather: true
 stations:
   - name: Châtelet
   - name: République
-  - name: Montparnasse Bienvenüe
+  - name: Montparnasse
 
 # Buttons (optional, Raspberry Pi only): the touchscreen does everything, but
 # you can add push buttons on the GPIO pins the screen leaves free (see
