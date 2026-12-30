@@ -223,7 +223,7 @@ class Provider:
         return None
 
     home_hint = "Street address"  # what the phone page asks for
-    home_service = ""  # who looks it up, if not the operator
+    home_service: str | None = None  # who looks it up, if not the operator; "" = nobody
 
     async def find_home(self, text: str) -> Home:
         """Raises ValueError, with a message, if it can't be found."""
