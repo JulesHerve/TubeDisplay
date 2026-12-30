@@ -11,7 +11,7 @@ import asyncio
 import logging
 from typing import Any
 
-from .service import TflService
+from .service import DisplayService
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class _Press:
 
 
 def start_buttons(
-    service: TflService,
+    service: DisplayService,
     loop: asyncio.AbstractEventLoop,
     pins: dict[str, int],
     hold_time: float = 1.0,

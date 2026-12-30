@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tubedisplay"
 version = "0.1.0"
-description = "Backend for a TfL line status and live arrivals display"
+description = "Live metro departures on a small Raspberry Pi screen"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

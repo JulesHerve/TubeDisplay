@@ -33,7 +33,7 @@ Things to know:
 | Show a later train | Tap it in the list | | |
 | A train's next stops | Hold the card or a row for half a second | | |
 | Next station | Tap the station name | ↓ (↑ previous) | `station-next` / `station-prev` |
-| Next line filter | Tap the line chip | Enter | `line-next` / `line-prev` |
+| Next line filter | Tap the top right corner | Enter | `line-next` / `line-prev` |
 
 After 30 seconds without a press the card goes back to the next train.
 

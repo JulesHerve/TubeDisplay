@@ -1,77 +1,129 @@
-// TubeDisplay front end for the OSOYOO 3.5" 480×320 screen. Polls /api/display,
-// listens to /api/events for button presses, and shows the next train, the
-// trains after it, and a ticker of line disruptions. Holding a finger on a
-// train shows its next stops.
+// The part of the display every city shares: it polls /api/display, listens to
+// /api/events for button presses, and handles touch, the ticker, next stops and
+// Wi-Fi set-up. CITY, from city.js, says what the train card, the rows and the
+// header look like, and in what words. Holding a finger on a train shows its
+// next stops.
 //
-// URL options:  ?poll=5   seconds between refreshes (the backend only asks
-//                         TfL every 30s; this just keeps countdowns current)
+// URL options:  ?poll=5   seconds between refreshes (the backend asks the city's
+//                         API less often; this just keeps countdowns current)
 //               ?kiosk=1  hide the mouse cursor
 "use strict";
 
 const params = new URLSearchParams(location.search);
 const POLL_MS = Math.max(2, +params.get("poll") || 5) * 1000;
-const FETCH = 6; // departures to fetch: the card pages through all of them
+const FETCH = 8; // departures to fetch: the card pages through all of them
 const IDLE_RESET_MS = 30000; // go back to the first train after this long
-const TICKER_SPEED = 12; // --u per second
+const TICKER_SPEED = 58; // design pixels per second
 const HOLD_MS = 550;
 const STOPS_PER_PAGE = 7;
 
 if (params.get("kiosk") === "1") document.body.classList.add("kiosk");
+document.documentElement.lang = CITY.lang || "en";
+
+// What the screen says, unless the city says it otherwise.
+const T = {
+  loading: "Loading",
+  noStation: "No station",
+  addStation: "Add a station",
+  noTrains: "No trains",
+  unavailable: "Unavailable",
+  delayed: "Data delayed",
+  scheduled: "Scheduled",
+  min: "min",
+  walkMin: "min",
+  hour: "hr",
+  offline: "Connection lost, trying again",
+  statusUnavailable: "Service information unavailable",
+  goodService: "Good service on this station's lines",
+  comingUp: "Coming up",
+  stopsLoading: "Loading stops",
+  stopsLeft: "This train has left the board",
+  stopsNone: "The stops for this train aren't known",
+  stopsFailed: "Couldn't load the stops",
+  more: "Tap for more stops",
+  close: "Tap to close",
+  weather: {
+    clear: "Clear", "part cloudy": "Part cloudy", cloudy: "Cloudy", fog: "Fog",
+    drizzle: "Drizzle", rain: "Rain", snow: "Snow", storm: "Storms",
+  },
+  clock: (hour) => `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`,
+  wifi: {
+    title: "Wi-Fi set-up", join: "1. Join this Wi-Fi on your phone", password: "Password",
+    open: "2. Then open in its browser", connecting: "Connecting to", connected: "Connected to",
+    network: "the network", settings: "Settings page",
+  },
+  ...CITY.text,
+};
 
 const $ = (id) => document.getElementById(id);
 let data = null;
 let page = 0;
 let lastInteraction = 0;
 let offline = false;
-let tickerText = "";
-let theme = "";
+let tickerText = null;
 
-// ------------------------------------------------------------------ helpers
+// ------------------------------------------------------- helpers, also for CITY
 
-function el(tag, cls, text) {
+function el(tag, cls, ...children) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
-  if (text != null) node.textContent = text;
+  node.append(...children.filter((c) => c != null && c !== ""));
   return node;
 }
 
-// Size of --u in pixels (must match the CSS).
+// Text that shrinks to fit its space (down to 65%), then ends in "…".
+function fit(tag, cls, text) {
+  return el(tag, `${cls} clip fit`, text);
+}
+
+function shrink(root) {
+  for (const node of root.querySelectorAll(".fit")) {
+    node.style.fontSize = "";
+    const ratio = node.clientWidth / node.scrollWidth;
+    if (ratio < 1) {
+      const size = parseFloat(getComputedStyle(node).fontSize);
+      node.style.fontSize = `${size * Math.max(0.65, ratio * 0.99)}px`;
+    }
+  }
+}
+
+function paint(node, line) {
+  node.style.setProperty("--line", line.colour);
+  node.style.setProperty("--on-line", line.text_colour);
+  return node;
+}
+
+// Size of one design pixel (must match --p in the CSS).
 function unitPx() {
-  return Math.min(window.innerWidth / 100, window.innerHeight / 66.667);
-}
-
-function lineLabel(arrival) {
-  const name = arrival.line_name.toUpperCase();
-  const needsLine = ["tube", "overground"].includes(arrival.mode) && !/LINE$/.test(name);
-  return needsLine ? `${name} LINE` : name;
-}
-
-function cleanLocation(text) {
-  return (text || "").replace(/\s+platform\s+\S+$/i, "").trim();
+  return Math.min(window.innerWidth / 480, window.innerHeight / 320);
 }
 
 const ICONS = {
-  walk: "M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6c-.5-.8-1.4-1.2-2.3-.9L6 8.3V13h2V9.6l1.8-.7Z",
-  crowd: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm0 1.5c-3.3 0-6.5 1.700-6.5 4.5v3h13v-3c0-2.8-3.200-4.5-6.5-4.5ZM4.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm15 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 12.5c-2.2.2-4 1.5-4 3.5v2h3.5v-1.5c0-1.5.6-2.900 1.700-4Zm16 0-1.200 0c1.100 1.100 1.700 2.5 1.700 4V18H24v-2c0-2-1.8-3.3-4-3.5Z",
+  walk: "M8.3 2.4a1.5 1.5 0 1 0 .01 0ZM8.3 6.1 6.9 9.4 4.700 10.500M8.300 6.100l1.500 1.700 2.300.500M6.900 9.400l1.800 2v3.100M9.500 11.100l1.800 3.300",
+  crowd: "M7.500 3.600a1.700 1.700 0 1 0 .01 0ZM2.800 5.800a1.300 1.300 0 1 0 .01 0ZM12.200 5.800a1.300 1.300 0 1 0 .01 0ZM3.700 13.500v-1.500a3.800 3.800 0 0 1 7.600 0v1.500Z",
+  warning: "M8 1.800 1 14.200h14ZM8 6.500v3.500M8 12v.01",
+  stop: "M5.200 1h5.600L15 5.200v5.600L10.800 15H5.200L1 10.800V5.200ZM8 4.600v4.200M8 11.400v.01",
 };
 
 function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", `icon icon-${name}`);
+  const path = document.createElementNS(ns, "path");
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
   return svg;
 }
 
-// "Westbound" from "Westbound - Platform 13", when the number is shown elsewhere.
-function platformSide(arrival) {
-  if (!arrival.platform || /unknown/i.test(arrival.platform)) return "";
-  return arrival.platform_number ? arrival.platform.replace(/(\s*-\s*)?(platform\s+)?\w+$/i, "") : arrival.platform;
+function when(train) {
+  return train.word || `${train.minutes} ${T.min}`;
 }
 
-function when(item) {
-  return item.due ? "DUE" : `${item.minutes} MIN`;
+// Where the train is, or why that isn't shown.
+function whereabouts(train) {
+  if (data.arrivals.stale) return T.delayed;
+  return train.location || (train.live ? "" : T.scheduled);
 }
 
 function press(action) {
@@ -89,71 +141,56 @@ function step(delta) {
 
 // ------------------------------------------------------------------- render
 
-function setTheme(colour, onColour) {
-  const key = colour + onColour;
-  if (key === theme) return; // changing a root variable restyles everything
-  theme = key;
-  const root = document.documentElement.style;
-  root.setProperty("--line", colour);
-  root.setProperty("--on-line", onColour);
+// Rebuild a part of the page only when what it shows has changed: the Pi's
+// screen is slow to redraw.
+const shown = new Map();
+function update(id, key, build) {
+  const text = JSON.stringify(key) + unitPx();
+  if (shown.get(id) === text) return false;
+  shown.set(id, text);
+  const node = $(id);
+  node.replaceChildren(...[build()].flat().filter(Boolean));
+  shrink(node);
+  return true;
 }
+
+// Everything a card or row shows, leaving out what changes every second.
+const visible = ({ seconds, ...rest }) => [rest, data.arrivals.stale];
 
 function render(animate = false) {
   if (!data) return;
-  const selection = data.selection;
+  const { station, line } = data.selection;
   const arrivals = data.arrivals?.arrivals || [];
   if (page >= arrivals.length) page = 0;
   const arrival = arrivals[page];
-  const line = selection.line || selection.station?.lines[0];
-  setTheme(arrival?.colour || line?.colour || "#3b3b3b", arrival?.text_colour || line?.text_colour || "#ffffff");
 
-  $("station").textContent = selection.station ? selection.station.name : "NO STATION";
-  const filter = $("filter");
-  const multiLine = selection.station && selection.station.lines.length > 1;
-  filter.textContent = selection.line ? selection.line.name : multiLine ? "ALL" : "";
-  filter.classList.toggle("on", Boolean(selection.line));
+  // The lines first: the station's name is fitted into the space they leave.
+  update("filter", [station?.lines, line?.id], () => (station ? CITY.lines(station, line) : []));
+  update("station", [station?.name, station?.name_local, station?.lines, line], () =>
+    CITY.station(station || { name: T.noStation, lines: [] }, line));
+  update("columns", CITY.columns || [], () => (CITY.columns || []).map((c) => el("span", null, c)));
 
-  const dest = $("dest");
-  const count = $("count");
+  const card = $("next");
+  card.classList.toggle("empty", !arrival);
   if (arrival) {
-    $("tag").textContent = `${page === 0 ? "NEXT" : "THEN"} · ${lineLabel(arrival)}`;
-    dest.textContent = arrival.destination;
-    count.textContent = arrival.due ? "DUE" : String(arrival.minutes);
-    count.classList.toggle("word", arrival.due);
-    $("unit").textContent = arrival.due ? "" : "MIN";
-    const location = cleanLocation(arrival.current_location) || platformSide(arrival);
-    $("platform").textContent = arrival.platform_number ? `PLAT ${arrival.platform_number}` : "";
-    $("loc").textContent = data.arrivals.stale ? "DATA DELAYED" : location;
+    paint(card, arrival);
+    update("next", visible(arrival), () => CITY.card(arrival));
   } else {
-    $("tag").textContent = selection.line ? `${selection.line.name} only` : "NO TRAINS";
-    dest.textContent = !selection.station ? "ADD A STATION" : data.arrivals_error ? "UNAVAILABLE" : "NO DEPARTURES";
-    $("platform").textContent = "";
-    count.textContent = "";
-    $("unit").textContent = "";
-    $("loc").textContent = data.arrivals_error || "";
+    const title = !station && !data.arrivals_error ? T.addStation : data.arrivals_error ? T.unavailable : T.noTrains;
+    const detail = data.arrivals_error || (line ? line.name : "");
+    update("next", [title, detail], () => el("div", "message", el("p", "empty-title", title), el("p", null, detail)));
   }
-  // Big destination unless it needs more than two lines.
-  dest.classList.remove("small");
-  dest.style.maxHeight = "none";
-  const tooTall = dest.scrollHeight > parseFloat(getComputedStyle(dest).fontSize) * 2.5;
-  dest.style.maxHeight = "";
-  dest.classList.toggle("small", tooTall);
 
-  const rows = [];
-  arrivals.forEach((a, index) => {
-    if (index === page) return;
-    const row = el("li");
-    row.style.setProperty("--row", a.colour);
-    row.dataset.index = index;
-    row.append(el("span", "time", when(a)), el("span", "row-dest", a.destination));
-    if (a.platform_number) row.append(el("span", "row-platform", `P${a.platform_number}`));
-    row.onclick = () => { page = index; lastInteraction = Date.now(); render(true); };
-    rows.push(row);
-  });
-  $("list").replaceChildren(...rows);
+  const others = arrivals.map((a, index) => [a, index]).filter(([, index]) => index !== page).slice(0, CITY.rows);
+  update("list", others.map(([a, index]) => [visible(a), index]), () =>
+    others.map(([a, index]) => {
+      const row = paint(el("li", null, ...CITY.row(a)), a);
+      row.dataset.index = index;
+      row.onclick = () => { page = index; lastInteraction = Date.now(); render(true); };
+      return row;
+    }));
 
   if (animate) {
-    const card = $("next");
     card.classList.remove("flip");
     void card.offsetWidth; // restart the animation
     card.classList.add("flip");
@@ -164,56 +201,55 @@ function render(animate = false) {
 }
 
 function walkTime(minutes) {
-  if (minutes < 60) return `${Math.max(1, minutes)} MIN`;
-  return `${Math.floor(minutes / 60)} HR ${minutes % 60 || ""}`.trim();
+  if (minutes < 60) return `${Math.max(1, minutes)} ${T.walkMin}`;
+  return `${Math.floor(minutes / 60)} ${T.hour} ${minutes % 60 || ""}`.trim();
 }
 
 function renderStrip() {
   const info = data.info || {};
-  const items = [];
-  if (info.walk_minutes != null) items.push(["walk", walkTime(info.walk_minutes)]);
-  if (info.crowding) items.push(["crowd", info.crowding.level]);
-  if (info.weather) items.push([null, `${info.weather.temperature}° ${info.weather.next || info.weather.now}`]);
-  $("strip").replaceChildren(...items.map(([name, text]) => {
-    const item = el("span");
-    if (name) item.append(icon(name));
-    item.append(text);
-    return item;
-  }));
+  update("strip", info, () => {
+    const items = [];
+    if (info.walk_minutes != null) items.push(el("span", null, icon("walk"), walkTime(info.walk_minutes)));
+    if (info.crowding) items.push(el("span", null, icon("crowd"), info.crowding));
+    if (info.weather) {
+      const { temperature, now, next, next_hour } = info.weather;
+      const sky = next ? `${T.weather[next]} ${T.clock(next_hour)}` : T.weather[now] || "";
+      items.push(el("span", null, `${temperature}° ${sky}`));
+    }
+    return items;
+  });
 }
 
+// ["now" (something is wrong) | "calm", text]
 function tickerMessage() {
-  if (offline) return "CONNECTION LOST · RETRYING";
-  const status = data?.status;
-  if (!status) return "LINE STATUS UNAVAILABLE";
-  const messages = status.lines
-    .filter((l) => l.category !== "good")
-    .map((l) => {
-      const reason = (l.reason || "").replace(/^[^:]{1,40}:\s*/, "");
-      return `${l.name.toUpperCase()}: ${reason || l.status}`;
-    });
-  if (!messages.length) messages.push("GOOD SERVICE ON ALL LINES");
-  // Closures in the coming week on this station's lines.
-  for (const closure of data.info?.planned || []) messages.push(`COMING UP: ${closure.text}`);
-  return messages.join("   ·   ");
+  if (offline) return ["now", T.offline];
+  if (!data?.status) return ["calm", T.statusUnavailable];
+  const now = data.status.notices.map((n) => n.text);
+  const planned = (data.info?.planned || []).map((n) => `${T.comingUp}: ${n.text}`);
+  return [now.length ? "now" : "calm", [...(now.length ? now : [T.goodService]), ...planned].join("   ·   ")];
 }
 
 // The ticker is rebuilt only when its text changes; otherwise the running
 // animation is left alone.
 function renderTicker() {
-  const text = tickerMessage();
-  if (text === tickerText) return;
-  tickerText = text;
+  const [state, text] = tickerMessage();
+  if (state + text === tickerText) return;
+  tickerText = state + text;
+  $("ticker").classList.toggle("calm", state === "calm");
+  $("ticker-lead").replaceChildren(...(CITY.tickerLead ? CITY.tickerLead(state) : []));
   const track = $("ticker-track");
-  track.replaceChildren(el("span", null, text), el("span", null, text));
-  const distance = track.firstChild.getBoundingClientRect().width;
-  track.style.setProperty("--shift", `-${distance}px`);
   track.style.animation = "none";
+  track.replaceChildren(el("span", null, text), el("span", null, text));
   void track.offsetWidth;
+  const [first, second] = track.children;
+  if (first.offsetWidth <= track.parentNode.clientWidth) return second.remove(); // it all fits: stay still
+  const distance = second.offsetLeft - first.offsetLeft + parseFloat(getComputedStyle(second).paddingLeft);
+  track.style.setProperty("--shift", `-${distance}px`);
   // Move in whole steps of about 2 screen pixels, like the columns of an LED
-  // sign: it looks right, and the browser draws far fewer frames.
-  const steps = Math.max(1, Math.round(distance / (2 * unitPx() / 4.8)));
-  track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) infinite`;
+  // sign: it looks right, and the browser draws far fewer frames. The start is
+  // held for a moment, so the beginning can be read.
+  const steps = Math.max(1, Math.round(distance / (2 * unitPx())));
+  track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) 2s infinite`;
 }
 
 // ----------------------------------------------------------------- overlay
@@ -232,12 +268,12 @@ async function openStops(arrival) {
   renderStops();
   try {
     const r = await fetch(`/api/trains/${encodeURIComponent(arrival.id)}/stops`);
-    if (r.status === 404) throw new Error("THIS TRAIN HAS LEFT THE BOARD");
-    if (!r.ok) throw new Error("COULDN'T REACH TFL");
+    if (r.status === 404) throw new Error(T.stopsLeft);
+    if (!r.ok) throw new Error(T.stopsFailed);
     mine.train = await r.json();
-    if (!mine.train.stops.length) mine.error = "TFL HASN'T GIVEN STOPS FOR THIS TRAIN";
+    if (!mine.train.stops.length) mine.error = T.stopsNone;
   } catch (error) {
-    mine.error = error instanceof TypeError ? "COULDN'T LOAD THE STOPS" : error.message;
+    mine.error = error instanceof TypeError ? T.stopsFailed : error.message;
   }
   if (stops === mine) renderStops();
 }
@@ -245,26 +281,25 @@ async function openStops(arrival) {
 function renderStops() {
   const { arrival, train, error, page: at } = stops;
   const overlay = $("overlay");
-  overlay.style.setProperty("--row", arrival.colour);
-  overlay.style.setProperty("--on-row", arrival.text_colour);
+  paint(overlay, arrival);
   const header = el("header");
-  header.append(el("b", null, arrival.destination), el("span", null, when(arrival)));
+  header.append(el("b", "clip", arrival.destination), el("span", null, when(arrival)));
   const all = train?.stops || [];
   let body;
   if (error || !train) {
     body = el("div", "message");
-    body.append(el("p", null, error || "LOADING STOPS"));
+    body.append(el("p", null, error || T.stopsLoading));
   } else {
     body = el("ol", "stops");
     for (const stop of all.slice(at * STOPS_PER_PAGE, (at + 1) * STOPS_PER_PAGE)) {
       const row = el("li");
-      row.append(el("time", null, stop.time), el("span", null, stop.name), el("em", null, `${stop.minutes} MIN`));
+      row.append(el("time", null, stop.time), el("span", "clip", stop.name), el("em", null, `${stop.minutes} ${T.min}`));
       body.append(row);
     }
   }
   const pages = Math.ceil(all.length / STOPS_PER_PAGE);
   const footer = el("footer");
-  footer.append(el("span", null, at + 1 < pages ? "TAP FOR MORE STOPS" : "TAP TO CLOSE"));
+  footer.append(el("span", null, at + 1 < pages ? T.more : T.close));
   if (pages > 1) footer.append(el("span", null, `${at + 1}/${pages}`));
   overlay.replaceChildren(header, body, footer);
   overlay.hidden = false;
@@ -303,20 +338,19 @@ function renderWifi() {
   }
   if (wifi.mode === "hotspot") {
     body.append(
-      line("1. Join this Wi-Fi on your phone", wifi.hotspot_ssid),
-      line("Password", wifi.hotspot_password),
-      line("2. Then open in its browser", wifi.setup_url.replace("http://", "")));
+      line(T.wifi.join, wifi.hotspot_ssid),
+      line(T.wifi.password, wifi.hotspot_password),
+      line(T.wifi.open, wifi.setup_url.replace("http://", "")));
   } else if (wifi.mode === "connecting") {
-    body.append(line("Connecting to", wifi.ssid));
+    body.append(line(T.wifi.connecting, wifi.ssid));
   } else if (!wifi.error) {
-    body.append(line("Connected to", wifi.ssid || "the network"));
-    if (wifi.setup_url) body.append(line("Settings page", wifi.setup_url.replace("http://", "")));
+    body.append(line(T.wifi.connected, wifi.ssid || T.wifi.network));
+    if (wifi.setup_url) body.append(line(T.wifi.settings, wifi.setup_url.replace("http://", "")));
   }
   const header = el("header");
-  header.append(el("b", null, "Wi-Fi set-up"));
+  header.append(el("b", null, T.wifi.title));
   const overlay = $("overlay");
-  overlay.style.setProperty("--row", "#ffb52e");
-  overlay.style.setProperty("--on-row", "#000");
+  paint(overlay, { colour: "var(--accent)", text_colour: "#000" });
   overlay.replaceChildren(header, body);
   overlay.hidden = false;
 }
@@ -335,7 +369,7 @@ async function load() {
   loading = true;
   again = false;
   try {
-    const r = await fetch(`/api/display?limit=${FETCH}&disrupted=true`, { cache: "no-store" });
+    const r = await fetch(`/api/display?limit=${FETCH}`, { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     data = await r.json();
     offline = false;
@@ -396,7 +430,7 @@ document.addEventListener("pointerup", cancelHold);
 document.addEventListener("pointercancel", cancelHold);
 // A resistive screen jitters, so allow some movement.
 document.addEventListener("pointermove", (e) => {
-  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > unitPx() * 6) cancelHold();
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > unitPx() * 29) cancelHold();
 });
 // Lifting the finger after a hold isn't a tap.
 document.addEventListener("click", (e) => { if (held) { held = false; e.stopPropagation(); } }, true);
@@ -417,6 +451,7 @@ document.addEventListener("keydown", (e) => {
   if (map[e.key]) { e.preventDefault(); map[e.key](); }
 });
 
-window.addEventListener("resize", () => { tickerText = ""; render(); });
+window.addEventListener("resize", () => { tickerText = null; render(); });
 
-document.fonts.ready.then(() => { load(); listen(); });
+// Text is measured to fit it in, so have the fonts first.
+Promise.all([...document.fonts].map((f) => f.load().catch(() => {}))).then(() => { load(); listen(); });

@@ -1,342 +1,179 @@
 from __future__ import annotations
 
+import httpx
 import pytest
 
-from tubedisplay.lines import severity_category, text_colour_for
-from tubedisplay.service import InvalidLine, NoSelection, StationNotFound, TflService
-from tubedisplay.tfl_client import TflError
+from tubedisplay.config import Settings
+from tubedisplay.provider import ApiError, clean_text, fold, text_colour_for
+from tubedisplay.service import DisplayService, InvalidLine, NoSelection, StationNotFound, TrainNotFound
+from tubedisplay.weather import WeatherClient, parse_weather
 
-from .conftest import make_arrival
-
-# --------------------------------------------------------------------- status
-
-
-def test_severity_categories():
-    assert severity_category(10) == "good"
-    assert severity_category(9) == "minor"
-    assert severity_category(6) == "severe"
-    assert severity_category(2) == "closed"
-    assert severity_category(99) == "minor"
+from .conftest import BLUE, RED, FakeProvider, notice, train
 
 
-def test_text_colour_contrast():
-    assert text_colour_for("#FFD300") == "#000000"  # Circle yellow -> black text
-    assert text_colour_for("#003688") == "#FFFFFF"  # Piccadilly blue -> white text
+def test_text_helpers():
+    assert text_colour_for("#FFD100") == "#000000" and text_colour_for("#0C2340") == "#FFFFFF"
+    assert clean_text("<p>Trafic&nbsp;perturb&eacute;.</p><p>Merci</p>") == "Trafic perturbé. Merci"
+    assert fold("Châtelet–Les Halles") == "chatelet les halles"
 
 
-async def test_status_parsing(service):
-    status = await service.get_status()
-    ids = [l.id for l in status.lines]
-    assert len(ids) == 20
-    assert ids[0] == "bakerloo" and ids[-1] == "tram"  # tube first, trams last
-    northern = next(l for l in status.lines if l.id == "northern")
-    assert northern.category == "severe"
-    assert northern.status == "Severe Delays"
-    assert "Mornington Crescent" in northern.reason
-    assert northern.mode_name == "Underground"
-    assert status.summary.total == 20
-    assert status.summary.good + status.summary.disrupted == 20
-    assert not status.stale
+async def test_board_order_filter_and_limit(service):
+    station = (await service.get_selection()).station
+    board = await service.get_arrivals(station)
+    assert [(a.line_id, a.minutes) for a in board.arrivals] == [("red", 1), ("blue", 3), ("red", 6)]
+    assert [a.line_id for a in (await service.get_arrivals(station, "blue")).arrivals] == ["blue"]
+    assert len((await service.get_arrivals(station, limit=2)).arrivals) == 2
+    with pytest.raises(InvalidLine):
+        await service.get_arrivals(station, "green")
 
 
-async def test_status_filters(service):
-    disrupted = await service.get_status(disrupted_only=True)
-    assert {l.id for l in disrupted.lines} == {"jubilee", "northern", "mildmay"}
-    assert disrupted.summary.total == 20  # summary still covers every line
-    overground = await service.get_status(mode="overground")
-    assert len(overground.lines) == 6
-    with pytest.raises(ValueError):
-        await service.get_status(mode="bus")
+async def test_a_station_can_be_limited_to_some_lines(service):
+    selection = await service.set_selection(favourite=1)
+    board = await service.get_arrivals(selection.station)
+    assert selection.station.name == "Central Red"
+    assert {a.line_id for a in board.arrivals} == {"red"}
 
 
-async def test_worst_status_wins(service, fake):
-    fake.status = [
-        {
-            "id": "district",
-            "name": "District",
-            "modeName": "tube",
-            "lineStatuses": [
-                {"statusSeverity": 9, "statusSeverityDescription": "Minor Delays", "reason": "a"},
-                {"statusSeverity": 3, "statusSeverityDescription": "Part Suspended", "reason": "b"},
-                {"statusSeverity": 9, "statusSeverityDescription": "Minor Delays", "reason": "a"},
-            ],
-        }
-    ]
-    line = await service.get_line("district")
-    assert line.status == "Part Suspended"
-    assert line.category == "severe"
-    assert len(line.statuses) == 2  # duplicate removed
+async def test_countdown_and_refresh(service, fake, clock):
+    station = (await service.get_selection()).station
+    await service.get_arrivals(station)
+    clock.advance(20)
+    assert (await service.get_arrivals(station)).arrivals[0].seconds == 75
+    assert fake.asked.count("trains") == 1  # still fresh
+    clock.advance(20)
+    assert (await service.get_arrivals(station)).arrivals[0].seconds == 95
+    assert fake.asked.count("trains") == 2
 
 
-async def test_status_keeps_last_good_data_when_tfl_fails(service, fake):
-    await service.refresh_status()
+async def test_whole_minutes_hold_until_the_next_refresh(service, fake, clock):
+    fake.board = [train(RED, 180, minutes=3), train(BLUE, 0, word="ARR", minutes=0)]
+    station = (await service.get_selection()).station
+    await service.get_arrivals(station)
+    clock.advance(25)
+    arr, three = (await service.get_arrivals(station)).arrivals
+    assert three.minutes == 3 and arr.word == "ARR"
     fake.down = True
-    await service.refresh_status()
-    status = await service.get_status()
-    assert len(status.lines) == 20
-    assert status.stale and "could not reach" in status.error
+    clock.advance(50)
+    (left,) = (await service.get_arrivals(station)).arrivals  # the arriving train has gone
+    assert left.minutes == 2
 
 
-async def test_status_unavailable_raises(service, fake):
+async def test_an_outage_shows_old_data_and_does_not_hammer_the_api(service, fake, clock):
+    station = (await service.get_selection()).station
+    await service.get_arrivals(station)
+    clock.advance(40)
     fake.down = True
-    with pytest.raises(TflError):
-        await service.get_status()
-
-
-# ------------------------------------------------------------------- stations
-
-
-async def test_hub_resolves_to_child_stations(service):
-    station = await service.resolve_station("HUBSRA")
-    assert station.name == "Stratford"
-    assert set(station.stop_ids) == {"910GSTFD", "940GZZDLSTD", "940GZZLUSTD"}
-    line_ids = [l.id for l in station.lines]
-    assert "c2c" not in line_ids and "greater-anglia" not in line_ids
-    assert line_ids == ["central", "jubilee", "elizabeth", "mildmay", "dlr"]
-
-
-async def test_resolve_caches(service, fake):
-    await service.resolve_station("HUBSRA")
-    await service.resolve_station("hubsra")
-    assert fake.count("/StopPoint/HUBSRA") == 1
-
-
-async def test_unknown_station(service):
-    with pytest.raises(StationNotFound):
-        await service.resolve_station("NOPE")
-
-
-async def test_favourites_apply_label_lines_and_search(service):
-    favs = await service.favourites()
-    assert [f.station.name for f in favs] == ["Stratford", "Stratford Tube", "Stratford"]
-    assert [l.id for l in favs[1].station.lines] == ["jubilee"]
-    assert favs[2].station.id == "HUBSRA"  # resolved via search
-
-
-async def test_favourite_not_found_is_reported_not_retried(settings, client, clock, fake):
-    from tubedisplay.config import StationConfig
-
-    settings.stations = [StationConfig(name="Atlantis")]
-    service = TflService(settings, client, monotonic=lambda: clock.mono)
-    favs = await service.favourites()
-    assert favs[0].station is None and "Atlantis" in favs[0].error
-    await service.favourites()
-    assert fake.count("/StopPoint/Search/") == 1
-
-
-async def test_favourites_retry_after_outage(service, fake):
-    fake.down = True
-    favs = await service.favourites()
-    assert all(f.station is None for f in favs)
+    board = await service.get_arrivals(station)
+    assert board.stale and board.arrivals
+    asked = fake.asked.count("trains")
+    for _ in range(3):
+        clock.advance(5)
+        await service.get_arrivals(station)
+    assert fake.asked.count("trains") == asked
     fake.down = False
-    favs = await service.favourites()
-    assert all(f.station is not None for f in favs)
+    clock.advance(10)
+    assert not (await service.get_arrivals(station)).stale
 
 
-# ------------------------------------------------------------------- arrivals
-
-
-def _stratford_arrivals(fake):
-    fake.arrivals = {
-        "940GZZLUSTD": [
-            make_arrival("940GZZLUSTD", "jubilee", "tube", 300, towards="Stanmore"),
-            make_arrival("940GZZLUSTD", "central", "tube", 60, towards="Check Front of Train",
-                         destination="Ealing Broadway Underground Station"),
-        ],
-        "910GSTFD": [
-            make_arrival("910GSTFD", "elizabeth", "elizabeth-line", 120,
-                         destination="Shenfield Rail Station", platform="Platform 8"),
-            make_arrival("910GSTFD", "greater-anglia", "national-rail", 30),
-        ],
-        "940GZZDLSTD": [make_arrival("940GZZDLSTD", "dlr", "dlr", 20, destination="Lewisham DLR Station",
-                                     platform="null")],
-    }
-
-
-async def test_arrivals_merge_filter_and_sort(service, fake):
-    _stratford_arrivals(fake)
-    station = await service.resolve_station("HUBSRA")
-    result = await service.get_arrivals(station)
-    assert [a.line_id for a in result.arrivals] == ["dlr", "central", "elizabeth", "jubilee"]
-    dlr, central, elizabeth, jubilee = result.arrivals
-    assert dlr.destination == "Lewisham" and dlr.platform is None and dlr.due
-    assert central.destination == "Ealing Broadway"  # "Check Front of Train" falls back
-    assert elizabeth.destination == "Shenfield" and elizabeth.minutes == 2
-    assert jubilee.destination == "Stanmore" and jubilee.seconds == 300
-
-
-async def test_arrivals_line_filter_and_limit(service, fake):
-    _stratford_arrivals(fake)
-    station = await service.resolve_station("HUBSRA")
-    only = await service.get_arrivals(station, line="elizabeth")
-    assert [a.line_id for a in only.arrivals] == ["elizabeth"]
-    limited = await service.get_arrivals(station, limit=2)
-    assert len(limited.arrivals) == 2
-    with pytest.raises(InvalidLine):
-        await service.get_arrivals(station, line="victoria")
-
-
-async def test_countdown_uses_monotonic_clock_and_cache(service, fake, clock):
-    _stratford_arrivals(fake)
-    station = await service.resolve_station("HUBSRA")
-    await service.get_arrivals(station)
-    clock.advance(15)
-    result = await service.get_arrivals(station)
-    assert fake.count("/StopPoint/940GZZLUSTD/Arrivals") == 1  # served from cache
-    jubilee = next(a for a in result.arrivals if a.line_id == "jubilee")
-    assert jubilee.seconds == 285
-    # Past the 30s arrivals interval the cache expires and TfL is asked again.
-    clock.advance(45)
-    result = await service.get_arrivals(station)
-    assert fake.count("/StopPoint/940GZZLUSTD/Arrivals") == 2  # cache expired, refetched
-
-
-async def test_departed_trains_dropped(service, fake, clock):
-    _stratford_arrivals(fake)
-    station = await service.resolve_station("HUBSRA")
-    await service.get_arrivals(station)
-    fake.down = True  # so the refetch fails and the old data is reused
-    clock.advance(100)
-    result = await service.get_arrivals(station)
-    assert "dlr" not in [a.line_id for a in result.arrivals]
-    assert result.stale
-
-
-async def test_duplicate_predictions_collapsed(service, fake):
-    dup = make_arrival("910GSTFD", "mildmay", "overground", 7, destination="Richmond (London) Rail Station")
-    fake.arrivals = {"910GSTFD": [dup, dict(dup), make_arrival("910GSTFD", "mildmay", "overground", 300)]}
-    station = await service.resolve_station("HUBSRA")
-    result = await service.get_arrivals(station)
-    assert [a.seconds for a in result.arrivals] == [7, 300]
-
-
-async def test_partial_arrivals_failure(service, fake):
-    _stratford_arrivals(fake)
-    fake.failing.add("/StopPoint/910GSTFD/Arrivals")
-    station = await service.resolve_station("HUBSRA")
-    result = await service.get_arrivals(station)
-    assert "elizabeth" not in [a.line_id for a in result.arrivals]
-    assert result.stale and result.error.startswith("partial data")
-
-
-# ------------------------------------------------------------------ selection
-
-
-async def test_default_selection_is_first_favourite(service):
-    sel = await service.get_selection()
-    assert sel.station.name == "Stratford"
-    assert sel.favourite_index == 0 and sel.favourite_count == 3
-    assert sel.line is None
-
-
-async def test_cycle_stations_wraps_and_resets_line(service):
-    await service.cycle_line(1)
-    sel = await service.cycle_station(1)
-    assert sel.favourite_index == 1 and sel.line is None
-    await service.cycle_station(1)
-    sel = await service.cycle_station(1)
-    assert sel.favourite_index == 0
-    sel = await service.cycle_station(-1)
-    assert sel.favourite_index == 2
-
-
-async def test_cycle_lines(service):
-    seen = []
-    for _ in range(6):
-        sel = await service.cycle_line(1)
-        seen.append(sel.line.id if sel.line else None)
-    assert seen == ["central", "jubilee", "elizabeth", "mildmay", "dlr", None]
-    sel = await service.cycle_line(-1)
-    assert sel.line.id == "dlr"
-
-
-async def test_set_selection(service):
-    sel = await service.set_selection(favourite=1, line="jubilee")
-    assert sel.station.name == "Stratford Tube" and sel.line.id == "jubilee"
-    sel = await service.set_selection(station_id="hubsra")  # matches favourite 0
-    assert sel.favourite_index == 0 and sel.line is None
-    sel = await service.set_selection(station_id="940GZZDLSTD")  # ad-hoc station
-    assert sel.favourite_index is None and sel.station.id == "940GZZDLSTD"
-    sel = await service.set_selection(line="dlr")  # just change the line
-    assert sel.station.id == "940GZZDLSTD" and sel.line.id == "dlr"
-    with pytest.raises(InvalidLine):
-        await service.set_selection(line="victoria")
-    with pytest.raises(StationNotFound):
-        await service.set_selection(favourite=9)
-
-
-async def test_selection_persists(settings, client, clock, service):
-    await service.set_selection(favourite=0, line="elizabeth")
-    again = TflService(settings, client, monotonic=lambda: clock.mono)
-    again.load_state()
-    sel = await again.get_selection()
-    assert sel.favourite_index == 0 and sel.line.id == "elizabeth"
-
-
-async def test_no_stations_configured(settings, client):
-    settings.stations = []
-    service = TflService(settings, client)
-    sel = await service.get_selection()
-    assert sel.station is None
-    with pytest.raises(NoSelection):
-        await service.cycle_station(1)
-    display = await service.get_display()
-    assert display.arrivals is None and display.arrivals_error == "no station selected"
-
-
-# ---------------------------------------------------------- display and input
-
-
-async def test_display_payload_follows_selection(service, fake):
-    _stratford_arrivals(fake)
-    await service.set_selection(favourite=0, line="central")
-    display = await service.get_display(limit=2)
-    assert [a.line_id for a in display.arrivals.arrivals] == ["central"]
-    assert display.selection.line.id == "central"
-    display = await service.get_display(limit=2, disrupted_only=True)
-    assert all(l.category != "good" for l in display.status.lines)
-
-
-async def test_display_reports_tfl_outage(service, fake):
+async def test_start_up_without_a_network(service, fake, clock):
     fake.down = True
     display = await service.get_display()
-    assert display.status is None and display.status_error
-    assert display.arrivals is None and display.arrivals_error
+    assert display.selection.station is None and display.arrivals_error == "Could not reach Metro"
+    fake.down = False
+    assert (await service.get_display()).selection.station is None  # not asked again yet
+    clock.advance(30)
+    assert (await service.get_display()).selection.station.name == "Central"
 
 
-async def test_input_actions_and_events(service):
-    queue = service.subscribe()
-    await service.handle_input("page-next")
-    assert queue.get_nowait() == {"type": "page", "step": 1}
-    await service.handle_input("station-next")
-    assert queue.get_nowait() == {"type": "selection"}
-    assert (await service.get_selection()).favourite_index == 1
-    await service.handle_input("line-prev")
-    assert (await service.get_selection()).line.id == "jubilee"
-    assert queue.get_nowait() == {"type": "selection"}
+async def test_notices_for_the_station(service, fake):
+    fake.problems = [
+        notice(BLUE, "Blue: slow"),
+        notice(RED, "Red: closed", "closed"),
+        notice(RED, "Red: closed", "closed"),
+        notice(RED, "Red: next week", starts=50),
+        notice(RED, "Red: next month", starts=700),
+        notice(RED, "Red: over", ends=-1),
+    ]
+    display = await service.get_display()
+    assert [n.text for n in display.status.notices] == ["Red: closed", "Blue: slow"]
+    assert [n.text for n in display.info.planned] == ["Red: next week"]
+    await service.set_selection(station_id="B2")
+    assert [n.text for n in (await service.get_display()).status.notices] == ["Red: closed"]
+    assert [l.category for l in await service.get_lines()] == ["closed"]
+
+
+async def test_selection_cycles_and_is_remembered(service, settings, fake):
+    assert (await service.get_selection()).station.name == "Central"
+    await service.cycle_line(1)
+    assert (await service.cycle_line(1)).line.id == "blue"
+    assert (await service.cycle_line(1)).line is None
+    assert (await service.cycle_station(-1)).station.name == "Park Street"
+    again = DisplayService(settings, fake)
+    again.load_state()
+    assert (await again.get_selection()).station.name == "Park Street"
+    with pytest.raises(StationNotFound):
+        await service.set_selection(station_id="ZZ")
+    with pytest.raises(NoSelection):
+        await DisplayService(Settings(state_file=None, user_file=None), fake).cycle_station(1)
+
+
+async def test_next_stops(service):
+    board = await service.get_arrivals((await service.get_selection()).station)
+    stops = await service.next_stops(board.arrivals[0].id)
+    assert [(s.name, s.time, s.minutes, s.estimated) for s in stops.stops] == [
+        ("Next", "12:03", 3, False),
+        ("After", "12:06", 6, True),
+    ]
+    with pytest.raises(TrainNotFound):
+        await service.next_stops("gone")
+
+
+async def test_home_walk_and_crowding(service):
+    await service.set_home("1 Main St")
+    display = await service.get_display()
+    await service.cache.settle()
+    display = await service.get_display()
+    assert display.info.walk_minutes == 18 and display.info.crowding == "Busy"
+    assert (await service.get_settings()).home == "1 Main St"
     with pytest.raises(ValueError):
-        await service.handle_input("explode")
-    service.unsubscribe(queue)
-    await service.handle_input("page-prev")
-    assert queue.empty()
+        await service.set_home("nowhere")
+    service.clear_home()
+    assert (await service.get_display()).info.walk_minutes is None
 
 
-def test_button_config_validation():
-    from pydantic import ValidationError
+def test_weather_says_when_it_will_rain():
+    raw = {
+        "current": {"time": "2030-01-01T12:15", "temperature_2m": 53.6, "weather_code": 3},
+        "hourly": {
+            "time": ["2030-01-01T12:00", "2030-01-01T17:00", "2030-01-01T18:00"],
+            "weather_code": [61, 61, 95],
+            "precipitation_probability": [90, 20, 80],
+        },
+    }
+    w = parse_weather(raw)
+    assert (w.temperature, w.now, w.next, w.next_hour) == (54, "cloudy", "storm", 18)
 
-    from tubedisplay.config import Settings
 
-    assert Settings(buttons={"page-next": 6}).buttons == {"page-next": 6}
-    with pytest.raises(ValidationError):
-        Settings(buttons={"launch": 6})
-    with pytest.raises(ValidationError):
-        Settings(buttons={"page-next": 6, "page-prev": 6})
+async def test_weather_request_is_approximate_and_in_local_units():
+    seen = {}
+
+    def handler(request):
+        seen.update(request.url.params)
+        return httpx.Response(500)
+
+    client = WeatherClient("America/New_York", fahrenheit=True, transport=httpx.MockTransport(handler))
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.forecast(38.898303, -77.028099)
+    assert seen["latitude"] == "38.9" and seen["longitude"] == "-77.03"
+    assert seen["temperature_unit"] == "fahrenheit" and seen["timezone"] == "America/New_York"
 
 
-def test_clean_station_name():
-    from tubedisplay.service import clean_station_name
+async def test_messages_for_a_missing_or_refused_key():
+    class City(FakeProvider):
+        def __init__(self, key, status):
+            super(FakeProvider, self).__init__(key, httpx.MockTransport(lambda r: httpx.Response(status, json={})))
 
-    assert clean_station_name("Oxford Circus Underground Station") == "Oxford Circus"
-    assert clean_station_name("Paddington (H&C Line)-Underground") == "Paddington (H&C Line)"
-    assert clean_station_name("Cambridge Heath (London) Rail Station") == "Cambridge Heath"
-    assert clean_station_name("Edgware Road (Circle Line)") == "Edgware Road (Circle Line)"
+    with pytest.raises(ApiError, match=r"Add your Metro key to .env \(TEST_KEY\)"):
+        await City(None, 200).get("/x")
+    with pytest.raises(ApiError, match="refused the API key"):
+        await City("bad", 401).get("/x")

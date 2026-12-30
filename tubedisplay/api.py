@@ -1,4 +1,4 @@
-"""FastAPI app exposing line status, arrivals and display selection as JSON."""
+"""FastAPI app exposing departures, disruptions and the display's selection as JSON."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import Settings, StationConfig, load_settings
-from .extras import WeatherClient
 from .models import (
     ArrivalsResponse,
     DisplayResponse,
@@ -34,15 +33,15 @@ from .models import (
     WifiNetwork,
     WifiStatus,
 )
+from .provider import ApiError, Provider
 from .service import (
+    DisplayService,
     InvalidLine,
-    LineNotFound,
     NoSelection,
     StationNotFound,
-    TflService,
     TrainNotFound,
 )
-from .tfl_client import TflClient, TflError
+from .weather import WeatherClient
 from .wifi import WifiManager
 
 log = logging.getLogger(__name__)
@@ -53,17 +52,26 @@ EVENT_KEEPALIVE = 15.0
 
 def create_app(
     settings: Settings | None = None,
-    client: TflClient | None = None,
+    provider: Provider | None = None,
     run_background: bool = True,
     wifi: WifiManager | None = None,
 ) -> FastAPI:
-    settings = settings or load_settings()
+    if settings is None:
+        from .city import City
+
+        settings = load_settings(key_name=City.key_name)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        tfl = client or TflClient(settings.base_url, settings.app_key)
-        weather = WeatherClient() if settings.weather and run_background else None
-        service = TflService(settings, tfl, weather=weather)
+        city = provider
+        if city is None:
+            from .city import City
+
+            city = City(settings.app_key)
+        weather = None
+        if settings.weather and run_background:
+            weather = WeatherClient(str(city.timezone), city.fahrenheit)
+        service = DisplayService(settings, city, weather=weather)
         app.state.service = service
         app.state.wifi = wifi or WifiManager(
             service.store.hotspot_password,
@@ -94,13 +102,13 @@ def create_app(
             await service.stop()
             if weather:
                 await weather.aclose()
-            if client is None:
-                await tfl.aclose()
+            if provider is None:
+                await city.aclose()
 
     app = FastAPI(
         title="TubeDisplay",
         version=__version__,
-        description="TfL line status and live arrivals for a home display.",
+        description="Live metro departures and disruptions for a home display.",
         lifespan=lifespan,
     )
 
@@ -121,14 +129,13 @@ def create_app(
         return handler
 
     app.add_exception_handler(StationNotFound, _error(404))
-    app.add_exception_handler(LineNotFound, _error(404))
     app.add_exception_handler(TrainNotFound, _error(404))
     app.add_exception_handler(InvalidLine, _error(400))
     app.add_exception_handler(ValueError, _error(400))
     app.add_exception_handler(NoSelection, _error(409))
-    app.add_exception_handler(TflError, _error(503))
+    app.add_exception_handler(ApiError, _error(503))
 
-    def svc(request: Request) -> TflService:
+    def svc(request: Request) -> DisplayService:
         return request.app.state.service
 
     def wifi_of(request: Request) -> WifiManager:
@@ -153,7 +160,7 @@ def create_app(
         return FileResponse(STATIC_DIR / "settings.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/health", tags=["meta"])
-    async def health(service: TflService = Depends(svc)) -> dict:
+    async def health(service: DisplayService = Depends(svc)) -> dict:
         return {
             "ok": True,
             "version": __version__,
@@ -165,28 +172,27 @@ def create_app(
     @app.get("/api/display", response_model=DisplayResponse, tags=["display"])
     async def display(
         limit: int | None = Limit,
-        disrupted: bool = Query(False, description="Only include lines that are not Good Service"),
-        service: TflService = Depends(svc),
+        service: DisplayService = Depends(svc),
         wifi: WifiManager = Depends(wifi_of),
     ) -> DisplayResponse:
-        """Line status + current selection + its departures, in one payload."""
-        response = await service.get_display(limit=limit, disrupted_only=disrupted)
+        """Disruptions + current selection + its departures, in one payload."""
+        response = await service.get_display(limit=limit)
         response.wifi = wifi.for_screen()
         return response
 
     @app.get("/api/trains/{train_id}/stops", response_model=TrainStops, tags=["arrivals"])
-    async def train_stops(train_id: str, service: TflService = Depends(svc)) -> TrainStops:
+    async def train_stops(train_id: str, service: DisplayService = Depends(svc)) -> TrainStops:
         """Where a train on the selected station's board calls next, and when."""
         return await service.next_stops(train_id)
 
     # -- input from buttons / touch / keyboard ------------------------------
     @app.post("/api/input/{action}", status_code=204, tags=["display"])
-    async def press(action: str, service: TflService = Depends(svc)) -> None:
+    async def press(action: str, service: DisplayService = Depends(svc)) -> None:
         """Same as pressing a button: page-next/prev, station-next/prev, line-next/prev."""
         await service.handle_input(action)
 
     @app.get("/api/events", tags=["display"])
-    async def events(request: Request, service: TflService = Depends(svc)) -> StreamingResponse:
+    async def events(request: Request, service: DisplayService = Depends(svc)) -> StreamingResponse:
         """Server-sent events telling open displays to page or refresh."""
         queue = service.subscribe()
 
@@ -207,22 +213,20 @@ def create_app(
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
-    # -- line status --------------------------------------------------------
+    # -- disruptions --------------------------------------------------------
     @app.get("/api/status", response_model=StatusResponse, tags=["status"])
-    async def status(
-        mode: str | None = Query(None, description="tube, overground, elizabeth-line, dlr or tram"),
-        disrupted: bool = Query(False, description="Only lines that are not Good Service"),
-        service: TflService = Depends(svc),
-    ) -> StatusResponse:
-        return await service.get_status(mode=mode, disrupted_only=disrupted)
+    async def status(service: DisplayService = Depends(svc)) -> StatusResponse:
+        """Everything that is wrong now, on any line."""
+        return await service.get_status()
 
-    @app.get("/api/status/{line_id}", response_model=Line, tags=["status"])
-    async def line_status(line_id: str, service: TflService = Depends(svc)) -> Line:
-        return await service.get_line(line_id)
+    @app.get("/api/lines", response_model=list[Line], tags=["status"])
+    async def lines(service: DisplayService = Depends(svc)) -> list[Line]:
+        """The selected station's lines and how each is running."""
+        return await service.get_lines()
 
     # -- stations -----------------------------------------------------------
     @app.get("/api/stations", response_model=list[FavouriteStation], tags=["stations"])
-    async def stations(service: TflService = Depends(svc)) -> list[FavouriteStation]:
+    async def stations(service: DisplayService = Depends(svc)) -> list[FavouriteStation]:
         """The stations from config.yaml that the display can cycle through."""
         return [
             FavouriteStation(index=f.index, station=f.station, error=f.error)
@@ -231,23 +235,23 @@ def create_app(
 
     @app.get("/api/stations/search", response_model=list[SearchResult], tags=["stations"])
     async def search(
-        q: str = Query(..., min_length=2, description="Station name, e.g. 'oxford circus'"),
-        service: TflService = Depends(svc),
+        q: str = Query(..., min_length=2, description="Part of a station's name"),
+        service: DisplayService = Depends(svc),
     ) -> list[SearchResult]:
         return await service.search(q)
 
     @app.get("/api/stations/{station_id}", response_model=Station, tags=["stations"])
-    async def station(station_id: str, service: TflService = Depends(svc)) -> Station:
+    async def station(station_id: str, service: DisplayService = Depends(svc)) -> Station:
         return await service.resolve_station(station_id)
 
     # -- the phone page ------------------------------------------------------
     @app.get("/api/settings", response_model=SettingsResponse, tags=["settings"])
-    async def get_settings(service: TflService = Depends(svc)) -> SettingsResponse:
+    async def get_settings(service: DisplayService = Depends(svc)) -> SettingsResponse:
         return await service.get_settings()
 
     @app.put("/api/settings/stations", response_model=SettingsResponse, tags=["settings"])
     async def put_stations(
-        body: list[StationConfig], service: TflService = Depends(svc)
+        body: list[StationConfig], service: DisplayService = Depends(svc)
     ) -> SettingsResponse:
         """Replace the whole list of stations (from then on config.yaml's is ignored)."""
         if len(body) > 30:
@@ -256,12 +260,12 @@ def create_app(
         return await service.get_settings()
 
     @app.put("/api/settings/home", response_model=SettingsResponse, tags=["settings"])
-    async def put_home(body: HomeUpdate, service: TflService = Depends(svc)) -> SettingsResponse:
-        await service.set_home(body.postcode)
+    async def put_home(body: HomeUpdate, service: DisplayService = Depends(svc)) -> SettingsResponse:
+        await service.set_home(body.address)
         return await service.get_settings()
 
     @app.delete("/api/settings/home", response_model=SettingsResponse, tags=["settings"])
-    async def delete_home(service: TflService = Depends(svc)) -> SettingsResponse:
+    async def delete_home(service: DisplayService = Depends(svc)) -> SettingsResponse:
         service.clear_home()
         return await service.get_settings()
 
@@ -283,7 +287,7 @@ def create_app(
     # -- arrivals -----------------------------------------------------------
     @app.get("/api/arrivals", response_model=ArrivalsResponse, tags=["arrivals"])
     async def current_arrivals(
-        limit: int | None = Limit, service: TflService = Depends(svc)
+        limit: int | None = Limit, service: DisplayService = Depends(svc)
     ) -> ArrivalsResponse:
         """Departures for the currently selected station and line."""
         selection = await service.get_selection()
@@ -296,34 +300,34 @@ def create_app(
     @app.get("/api/arrivals/{station_id}", response_model=ArrivalsResponse, tags=["arrivals"])
     async def station_arrivals(
         station_id: str,
-        line: str | None = Query(None, description="Only this line, e.g. 'victoria'"),
+        line: str | None = Query(None, description="Only the line with this ID"),
         limit: int | None = Limit,
-        service: TflService = Depends(svc),
+        service: DisplayService = Depends(svc),
     ) -> ArrivalsResponse:
         station = await service.resolve_station(station_id)
         return await service.get_arrivals(station, line, limit)
 
     # -- selection (what the display is showing) ------------------------------
     @app.get("/api/selection", response_model=Selection, tags=["selection"])
-    async def get_selection(service: TflService = Depends(svc)) -> Selection:
+    async def get_selection(service: DisplayService = Depends(svc)) -> Selection:
         return await service.get_selection()
 
     @app.put("/api/selection", response_model=Selection, tags=["selection"])
-    async def put_selection(body: SelectionUpdate, service: TflService = Depends(svc)) -> Selection:
+    async def put_selection(body: SelectionUpdate, service: DisplayService = Depends(svc)) -> Selection:
         if body.station_id and body.favourite is not None:
             raise HTTPException(400, "give station_id or favourite, not both")
         return await service.set_selection(body.station_id, body.favourite, body.line)
 
     @app.post("/api/selection/station/{direction}", response_model=Selection, tags=["selection"])
     async def cycle_station(
-        direction: Literal["next", "prev"], service: TflService = Depends(svc)
+        direction: Literal["next", "prev"], service: DisplayService = Depends(svc)
     ) -> Selection:
         """Move to the next/previous configured station (resets the line filter)."""
         return await service.cycle_station(1 if direction == "next" else -1)
 
     @app.post("/api/selection/line/{direction}", response_model=Selection, tags=["selection"])
     async def cycle_line(
-        direction: Literal["next", "prev"], service: TflService = Depends(svc)
+        direction: Literal["next", "prev"], service: DisplayService = Depends(svc)
     ) -> Selection:
         """Cycle the line filter: all lines → each line at the station → all lines."""
         return await service.cycle_line(1 if direction == "next" else -1)

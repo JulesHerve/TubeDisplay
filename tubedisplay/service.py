@@ -5,30 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from .background import BackgroundCache
 from .config import INPUT_ACTIONS, Settings, StationConfig
-from .extras import Extras, WeatherClient
-from .lines import (
-    CATEGORY_RANK,
-    MODE_NAMES,
-    MODE_ORDER,
-    line_colour,
-    severity_category,
-    text_colour_for,
-)
 from .models import (
     Arrival,
     ArrivalsResponse,
     DisplayResponse,
     Home,
     Line,
-    LineStatusEntry,
+    Notice,
     SearchResult,
     Selection,
     SettingsResponse,
@@ -37,16 +28,21 @@ from .models import (
     StationInfo,
     StationLine,
     StatusResponse,
-    StatusSummary,
+    TrainStop,
     TrainStops,
 )
-from .names import clean_station_name, clean_text, parse_time, platform_number
-from .tfl_client import TflClient, TflError, TflNotFound
+from .provider import ApiError, ApiNotFound, Provider, Train
 from .user_settings import SettingsStore
+from .weather import WeatherClient
 
 log = logging.getLogger(__name__)
 
-STATION_STOP_TYPES = {"NaptanMetroStation", "NaptanRailStation"}
+MINUTE, HOUR, DAY = 60, 3600, 86400
+PLANNED_DAYS = 7
+# After a failure, wait this long. The screen asks every few seconds, and most
+# of these APIs have a daily limit.
+RETRY_SECONDS = 20
+CATEGORY_RANK = {"good": 0, "minor": 1, "severe": 2, "closed": 3}
 # Ignore predictions for trains that left more than this long ago.
 _DEPARTED_GRACE = timedelta(seconds=30)
 
@@ -67,16 +63,13 @@ class NoSelection(Exception):
     pass
 
 
-class LineNotFound(Exception):
-    pass
-
-
 @dataclass
 class _Cache:
     data: Any = None
     updated_at: datetime | None = None
     fetched_at: float = 0.0  # monotonic time of last successful fetch, 0 = never
     error: str | None = None
+    retry_at: float = 0.0  # monotonic; after a failure, don't ask again before this
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -89,36 +82,21 @@ class Favourite:
     permanent_error: bool = False
 
 
-def _station_line(line_id: str, name: str, mode: str, stop_id: str) -> StationLine:
-    colour = line_colour(line_id, mode)
-    return StationLine(
-        id=line_id,
-        name=name,
-        mode=mode,
-        colour=colour,
-        text_colour=text_colour_for(colour),
-        stop_id=stop_id,
-    )
-
-
-def _mode_rank(mode: str) -> int:
-    return MODE_ORDER.index(mode) if mode in MODE_ORDER else len(MODE_ORDER)
-
-
-class TflService:
+class DisplayService:
     def __init__(
         self,
         settings: Settings,
-        client: TflClient,
+        provider: Provider,
         clock: Callable[[], datetime] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         weather: WeatherClient | None = None,
     ) -> None:
         self.settings = settings
-        self.client = client
-        self._now = clock or (lambda: datetime.now(timezone.utc))
+        self.provider = provider
+        self._now = clock or provider.now
         self._mono = monotonic
-        self._modes = set(settings.modes)
+        self.weather = weather
+        self.cache = BackgroundCache(self._mono)
 
         self._status = _Cache()
         self._arrivals: dict[str, _Cache] = {}
@@ -129,6 +107,7 @@ class TflService:
             Favourite(i, cfg) for i, cfg in enumerate(settings.stations if saved is None else saved)
         ]
         self._favourites_lock = asyncio.Lock()
+        self._favourites_retry_at = 0.0
 
         # Current selection: either a configured favourite (by index) or an
         # ad-hoc station ID, plus an optional line filter.
@@ -138,17 +117,14 @@ class TflService:
 
         self._tasks: list[asyncio.Task] = []
         self._subscribers: set[asyncio.Queue] = set()
-        self.extras = Extras(client, weather, settings.modes, self._now, self._mono)
 
     # ------------------------------------------------------------------ lifecycle
 
     async def start(self) -> None:
         self.load_state()
         self._tasks = [
-            asyncio.create_task(self._loop(self.refresh_status, self.settings.status_interval)),
-            asyncio.create_task(
-                self._loop(self._refresh_selected_arrivals, self.settings.arrivals_interval)
-            ),
+            asyncio.create_task(self._loop(self.refresh_status, self._status_every)),
+            asyncio.create_task(self._loop(self._refresh_selected_arrivals, self._arrivals_every)),
         ]
 
     async def stop(self) -> None:
@@ -156,9 +132,15 @@ class TflService:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
-        await self.extras.close()
+        await self.cache.close()
 
-    async def _loop(self, fn: Callable[[], Any], interval: int) -> None:
+    def _arrivals_every(self) -> int:
+        return self.settings.arrivals_interval or self.provider.arrivals_every()
+
+    def _status_every(self) -> int:
+        return self.settings.status_interval or self.provider.status_interval
+
+    async def _loop(self, fn: Callable[[], Any], interval: Callable[[], int]) -> None:
         while True:
             try:
                 await fn()
@@ -166,158 +148,92 @@ class TflService:
                 raise
             except Exception:  # keep polling whatever happens
                 log.exception("background refresh failed")
-            await asyncio.sleep(interval)
+            await asyncio.sleep(interval())
 
     # ---------------------------------------------------------------- line status
 
     async def refresh_status(self) -> None:
         async with self._status.lock:
             try:
-                raw = await self.client.line_statuses(self.settings.modes)
-            except TflError as exc:
+                notices = await self.provider.notices()
+            except ApiError as exc:
                 self._status.error = str(exc)
-                log.warning("line status refresh failed: %s", exc)
+                self._status.retry_at = self._mono() + RETRY_SECONDS
+                log.warning("disruptions refresh failed: %s", exc)
                 return
-            lines = [self._parse_line(item) for item in raw if item.get("modeName") in self._modes]
-            lines.sort(key=lambda l: (_mode_rank(l.mode), l.name))
-            self._status.data = lines
+            self._status.data = notices
             self._status.updated_at = self._now()
             self._status.fetched_at = self._mono()
             self._status.error = None
 
-    def _parse_line(self, raw: dict) -> Line:
-        entries: list[LineStatusEntry] = []
-        seen: set[tuple[int, str | None]] = set()
-        for s in raw.get("lineStatuses", []):
-            severity = int(s.get("statusSeverity", -1))
-            reason = clean_text(s.get("reason"))
-            if (severity, reason) in seen:
-                continue
-            seen.add((severity, reason))
-            entries.append(
-                LineStatusEntry(
-                    severity=severity,
-                    description=s.get("statusSeverityDescription") or "Unknown",
-                    category=severity_category(severity),
-                    reason=reason,
-                )
-            )
-        if not entries:
-            entries.append(
-                LineStatusEntry(severity=-1, description="Status unavailable", category="minor")
-            )
-        worst = max(entries, key=lambda e: (CATEGORY_RANK[e.category], -e.severity))
-        mode = raw.get("modeName", "")
-        colour = line_colour(raw["id"], mode)
-        return Line(
-            id=raw["id"],
-            name=raw.get("name", raw["id"]),
-            mode=mode,
-            mode_name=MODE_NAMES.get(mode, mode),
-            colour=colour,
-            text_colour=text_colour_for(colour),
-            category=worst.category,
-            status=worst.description,
-            reason=worst.reason,
-            statuses=entries,
-        )
-
-    async def _status_lines(self) -> list[Line]:
-        if self._status.data is None:
+    async def _notices(self) -> list[Notice]:
+        if self._status.data is None and self._mono() >= self._status.retry_at:
             await self.refresh_status()
         if self._status.data is None:
-            raise TflError(self._status.error or "line status unavailable")
+            raise ApiError(self._status.error or "service information unavailable")
         return self._status.data
 
-    async def get_status(self, mode: str | None = None, disrupted_only: bool = False) -> StatusResponse:
-        if mode is not None and mode not in self._modes:
-            raise ValueError(f"mode must be one of {self.settings.modes}")
-        lines = await self._status_lines()
-        if mode:
-            lines = [l for l in lines if l.mode == mode]
-        good = sum(1 for l in lines if l.category == "good")
-        summary = StatusSummary(total=len(lines), good=good, disrupted=len(lines) - good)
-        if disrupted_only:
-            lines = [l for l in lines if l.category != "good"]
+    @staticmethod
+    def _for_lines(notices: list[Notice], lines: list[StationLine] | None) -> list[Notice]:
+        """Those about any of these lines (None = all), each text once."""
+        wanted = None if lines is None else {l.id for l in lines}
+        found: dict[str, Notice] = {}
+        for n in notices:
+            if wanted is None or not n.lines or wanted & {l.id for l in n.lines}:
+                found.setdefault(n.text, n)
+        return list(found.values())
+
+    async def get_status(self, lines: list[StationLine] | None = None) -> StatusResponse:
+        """What is wrong now, on these lines or on all of them."""
+        now = self._now()
+        current = [
+            n
+            for n in self._for_lines(await self._notices(), lines)
+            if (n.starts is None or n.starts <= now) and (n.ends is None or n.ends > now)
+        ]
+        current.sort(key=lambda n: -CATEGORY_RANK.get(n.category, 1))
         return StatusResponse(
             updated_at=self._status.updated_at,
             stale=self._status.error is not None,
             error=self._status.error,
-            summary=summary,
-            lines=lines,
+            notices=current,
         )
 
-    async def get_line(self, line_id: str) -> Line:
-        for line in await self._status_lines():
-            if line.id == line_id:
-                return line
-        raise LineNotFound(f"unknown line '{line_id}'")
+    def _planned(self, lines: list[StationLine]) -> list[Notice]:
+        now = self._now()
+        coming = [
+            n
+            for n in self._for_lines(self._status.data or [], lines)
+            if n.starts and now < n.starts < now + timedelta(days=PLANNED_DAYS)
+        ]
+        return sorted(coming, key=lambda n: n.starts)
+
+    async def get_lines(self) -> list[Line]:
+        """The selected station's lines, and the worst thing wrong with each."""
+        station = await self.current_station()
+        lines = [Line(**l.model_dump(exclude={"code"})) for l in station.lines] if station else []
+        for notice in (await self.get_status(station.lines if station else [])).notices:
+            for line in lines:
+                if line.id in {l.id for l in notice.lines}:
+                    line.category = max(line.category, notice.category, key=lambda c: CATEGORY_RANK.get(c, 1))
+        return lines
 
     # ------------------------------------------------------------------- stations
 
     async def search(self, query: str) -> list[SearchResult]:
-        matches = await self.client.search_stop_points(query, self.settings.modes)
-        results = []
-        for m in matches:
-            modes = [x for x in m.get("modes", []) if x in self._modes]
-            if modes and m.get("id"):
-                results.append(
-                    SearchResult(id=m["id"], name=clean_station_name(m.get("name", m["id"])), modes=modes)
-                )
-        return results
+        return await self.provider.search(query)
 
-    async def resolve_station(self, stop_id: str) -> Station:
-        key = stop_id.upper()
+    async def resolve_station(self, station_id: str) -> Station:
+        key = station_id.upper()
         if key in self._stations:
             return self._stations[key]
         try:
-            node = await self.client.stop_point(stop_id)
-        except TflNotFound as exc:
-            raise StationNotFound(f"no station with ID '{stop_id}'") from exc
-        station = self._build_station(node)
+            station = await self.provider.station(station_id)
+        except ApiNotFound as exc:
+            raise StationNotFound(f"no station with ID '{station_id}'") from exc
         self._stations[key] = station
         self._stations[station.id.upper()] = station
         return station
-
-    def _build_station(self, node: dict) -> Station:
-        if node.get("stopType") in STATION_STOP_TYPES:
-            candidates = [node]
-        else:  # a hub / interchange: use its child stations for our modes
-            candidates = [
-                c
-                for c in node.get("children", [])
-                if c.get("stopType") in STATION_STOP_TYPES and self._modes & set(c.get("modes", []))
-            ]
-        names = {l["id"]: l.get("name", l["id"]) for c in [node, *candidates] for l in c.get("lines", [])}
-        lines: list[StationLine] = []
-        seen: set[str] = set()
-        stop_ids: list[str] = []
-        for c in candidates:
-            served = [
-                (group["modeName"], line_id)
-                for group in c.get("lineModeGroups", [])
-                if group.get("modeName") in self._modes
-                for line_id in group.get("lineIdentifier", [])
-            ]
-            if not served:
-                continue
-            stop_ids.append(c["naptanId"])
-            for mode, line_id in served:
-                if line_id not in seen:
-                    seen.add(line_id)
-                    lines.append(_station_line(line_id, names.get(line_id, line_id), mode, c["naptanId"]))
-        name = clean_station_name(node.get("commonName", node.get("naptanId", "?")))
-        if not stop_ids:
-            raise StationNotFound(f"'{name}' has no {'/'.join(self.settings.modes)} services")
-        lines.sort(key=lambda l: (_mode_rank(l.mode), l.name))
-        return Station(
-            id=node["naptanId"],
-            name=name,
-            lines=lines,
-            stop_ids=stop_ids,
-            lat=node.get("lat"),
-            lon=node.get("lon"),
-        )
 
     async def _resolve_favourite(self, cfg: StationConfig) -> Station:
         if cfg.id:
@@ -340,6 +256,8 @@ class TflService:
         if all(f.station or f.permanent_error for f in self._favourites):
             return
         async with self._favourites_lock:
+            if self._mono() < self._favourites_retry_at:
+                return
             for fav in self._favourites:
                 if fav.station or fav.permanent_error:
                     continue
@@ -349,8 +267,9 @@ class TflService:
                 except StationNotFound as exc:
                     fav.error, fav.permanent_error = str(exc), True
                     log.error("config station #%d: %s", fav.index, exc)
-                except TflError as exc:  # transient; retried on the next call
+                except ApiError as exc:  # transient; retried on the next call
                     fav.error = str(exc)
+                    self._favourites_retry_at = self._mono() + RETRY_SECONDS
                     log.warning("could not resolve config station #%d yet: %s", fav.index, exc)
 
     async def favourites(self) -> list[Favourite]:
@@ -362,116 +281,85 @@ class TflService:
 
     # ------------------------------------------------------------------- arrivals
 
-    def _parse_arrival(self, raw: dict, line_names: dict[str, str], fetched_mono: float) -> dict | None:
-        mode = raw.get("modeName", "")
-        line_id = raw.get("lineId")
-        if mode not in self._modes or not line_id:
-            return None
-        time_to_station = int(raw.get("timeToStation") or 0)
-        expected = parse_time(raw.get("expectedArrival"))
-        if expected is None:
-            expected = self._now() + timedelta(seconds=time_to_station)
-        towards = clean_text(raw.get("towards"))
-        if towards and towards.lower() != "check front of train":
-            destination = towards
-        else:
-            destination = clean_station_name(raw.get("destinationName") or "") or towards or "Check front of train"
-        platform = clean_text(raw.get("platformName"))
-        return {
-            "id": str(raw.get("id") or f"{raw.get('naptanId')}-{raw.get('vehicleId')}-{raw.get('expectedArrival')}"),
-            "line_id": line_id,
-            "line_name": raw.get("lineName") or line_names.get(line_id, line_id),
-            "mode": mode,
-            "destination": destination,
-            "platform": None if platform in (None, "null") else platform,
-            "platform_number": platform_number(platform),
-            "direction": clean_text(raw.get("direction")),
-            "current_location": clean_text(raw.get("currentLocation")),
-            "expected": expected,
-            # Countdowns are anchored to TfL's timeToStation and a monotonic
-            # clock, so they stay right even if the local wall clock is off
-            # (e.g. a Raspberry Pi without an RTC before NTP has synced).
-            "_due_mono": fetched_mono + time_to_station,
-            # For looking up where the train goes next.
-            "_vehicle": raw.get("vehicleId") or "",
-            "_stop_id": raw.get("naptanId") or "",
-            "_destination_id": raw.get("destinationNaptanId") or "",
-        }
-
     def _is_fresh(self, cache: _Cache) -> bool:
-        return cache.fetched_at > 0 and self._mono() - cache.fetched_at < self.settings.arrivals_interval - 1
+        return cache.fetched_at > 0 and self._mono() - cache.fetched_at < self._arrivals_every() - 1
 
     async def _fetch_arrivals(self, station: Station) -> _Cache:
         cache = self._arrivals.setdefault(station.id, _Cache())
         async with cache.lock:
-            if self._is_fresh(cache):
+            if self._is_fresh(cache) or self._mono() < cache.retry_at:
                 return cache
-            results = await asyncio.gather(
-                *(self.client.arrivals(stop_id) for stop_id in station.stop_ids),
-                return_exceptions=True,
-            )
-            for r in results:
-                if isinstance(r, BaseException) and not isinstance(r, TflError):
-                    raise r
-            errors = [r for r in results if isinstance(r, TflError)]
-            if len(errors) == len(results):
-                cache.error = str(errors[0])
-                log.warning("arrivals refresh for %s failed: %s", station.name, cache.error)
+            try:
+                trains = await self.provider.trains(station)
+            except ApiError as exc:
+                cache.error = str(exc)
+                cache.retry_at = self._mono() + RETRY_SECONDS
+                log.warning("departures refresh for %s failed: %s", station.name, cache.error)
                 return cache
-            names = {l.id: l.name for l in station.lines}
-            fetched_mono = self._mono()
-            parsed = [
-                a
-                for batch in results
-                if isinstance(batch, list)
-                for raw in batch
-                if (a := self._parse_arrival(raw, names, fetched_mono)) is not None
-            ]
-            # TfL's rail feeds sometimes repeat the same train several times.
-            unique: dict[tuple, dict] = {}
-            for a in parsed:
-                unique.setdefault((a["line_id"], a["destination"], a["platform"], a["expected"]), a)
-            parsed = sorted(unique.values(), key=lambda a: a["_due_mono"])
-            cache.data = parsed
+            cache.data = sorted(trains, key=lambda t: t.seconds)
             cache.updated_at = self._now()
-            cache.fetched_at = fetched_mono
-            cache.error = f"partial data: {errors[0]}" if errors else None
+            cache.fetched_at = self._mono()
+            cache.error = None
             return cache
+
+    def _seconds_left(self, train: Train, cache: _Cache) -> float:
+        # Counted on a monotonic clock, so it stays right even if the wall clock
+        # is changed under us (e.g. when a Raspberry Pi first gets the time).
+        return train.seconds - (self._mono() - cache.fetched_at)
 
     async def get_arrivals(
         self, station: Station, line: str | None = None, limit: int | None = None
     ) -> ArrivalsResponse:
-        allowed = {l.id for l in station.lines}
+        served = {l.id for l in station.lines}
+        if line is not None and line not in served:
+            raise InvalidLine(f"{station.name} is not served by line '{line}'")
+        full = self._stations.get(station.id.upper())
         if line is not None:
-            if line not in allowed:
-                raise InvalidLine(f"{station.name} is not served by line '{line}'")
             allowed = {line}
+        elif full and len(full.lines) > len(station.lines):
+            allowed = served  # only some lines were chosen for this station
+        else:
+            allowed = None
         cache = self._arrivals.get(station.id)
         if cache is None or not self._is_fresh(cache):
             cache = await self._fetch_arrivals(station)
         if cache.data is None:
-            raise TflError(cache.error or "arrivals unavailable")
+            raise ApiError(cache.error or "departures unavailable")
 
         limit = limit or self.settings.arrivals_limit
-        now_mono = self._mono()
         arrivals: list[Arrival] = []
-        for a in cache.data:  # soonest first
+        for t in cache.data:  # soonest first
             if len(arrivals) == limit:
                 break
-            remaining = a["_due_mono"] - now_mono
-            if a["line_id"] not in allowed or remaining < -_DEPARTED_GRACE.total_seconds():
+            left = self._seconds_left(t, cache)
+            if (allowed and t.line.id not in allowed) or left < -_DEPARTED_GRACE.total_seconds():
                 continue
-            seconds = max(0, int(remaining))
-            colour = line_colour(a["line_id"], a["mode"])
-            fields = {k: v for k, v in a.items() if not k.startswith("_")}
+            seconds = max(0, int(left))
+            if t.minutes is not None or t.word:
+                # Given as text or whole minutes, which hold until the next refresh
+                # (or count down if that doesn't come).
+                minutes = max(0, (t.minutes or 0) - int((t.seconds - left) // 60))
+                word = t.word
+            else:
+                minutes, word = self.provider.countdown(seconds)
             arrivals.append(
                 Arrival(
-                    **fields,
-                    colour=colour,
-                    text_colour=text_colour_for(colour),
+                    id=t.id,
+                    line_id=t.line.id,
+                    line_name=t.line.name,
+                    short=t.line.short,
+                    colour=t.line.colour,
+                    text_colour=t.line.text_colour,
+                    destination=t.destination,
+                    platform=t.platform,
+                    direction=t.direction,
+                    location=t.location,
+                    note=t.note,
+                    cars=t.cars,
+                    live=t.live,
                     seconds=seconds,
-                    minutes=seconds // 60,
-                    due=seconds < 60,
+                    minutes=minutes,
+                    word=word,
                 )
             )
         return ArrivalsResponse(
@@ -487,10 +375,57 @@ class TflService:
         """The next stops of a train on the selected station's board."""
         station = await self.current_station()
         cache = self._arrivals.get(station.id) if station else None
-        for a in (cache.data if cache else None) or []:
-            if a["id"] == train_id:
-                return await self.extras.next_stops({**a, "_seconds": a["_due_mono"] - self._mono()})
+        for t in (cache.data if cache else None) or []:
+            if t.id != train_id:
+                continue
+            left = max(0.0, self._seconds_left(t, cache))
+            calls = await self.provider.calls(t, station, left)
+            now = self._now().astimezone(self.provider.timezone)
+            return TrainStops(
+                line_name=t.line.name,
+                colour=t.line.colour,
+                text_colour=t.line.text_colour,
+                destination=t.destination,
+                stops=[
+                    TrainStop(
+                        name=c.name,
+                        time=f"{now + timedelta(seconds=c.seconds):%H:%M}",
+                        minutes=max(0, int(c.seconds // 60)),
+                        estimated=c.estimated,
+                    )
+                    for c in calls
+                ],
+            )
         raise TrainNotFound("that train is no longer on the board")
+
+    # --------------------------------------------------- walk, crowding, weather
+
+    def _walk_args(self, station: Station, home: Home) -> tuple:
+        async def fetch() -> int | None:
+            return await self.provider.walk(station, home)
+
+        return ("walking time", home.lat, home.lon, station.id), 7 * DAY, fetch
+
+    def info(self, station: Station, line: StationLine | None) -> StationInfo:
+        """What has been loaded so far; never waits for the network."""
+
+        async def crowding() -> str | None:
+            cache = self._arrivals.get(station.id)
+            return await self.provider.crowding(station, (cache.data if cache else None) or [])
+
+        weather = None
+        place = self.home or station
+        if self.weather and place.lat is not None and place.lon is not None:
+            lat, lon = round(place.lat, 2), round(place.lon, 2)
+            weather = self.cache.get(
+                ("weather", lat, lon), 15 * MINUTE, lambda: self.weather.forecast(lat, lon), keep=2 * HOUR
+            )
+        return StationInfo(
+            walk_minutes=self.cache.get(*self._walk_args(station, self.home)) if self.home else None,
+            crowding=self.cache.get(("crowding", station.id), 2 * MINUTE, crowding, keep=15 * MINUTE),
+            weather=weather,
+            planned=self._planned([line] if line else station.lines),
+        )
 
     async def _refresh_selected_arrivals(self) -> None:
         await self.ensure_favourites()
@@ -507,13 +442,13 @@ class TflService:
                 if fav.station:
                     return fav.station
                 if not fav.permanent_error:
-                    return None  # not resolvable right now (TfL down); keep the choice
+                    return None  # not resolvable right now (API down); keep the choice
         elif self._sel_station_id:
             try:
                 return await self.resolve_station(self._sel_station_id)
             except StationNotFound:
                 self._sel_station_id = None
-            except TflError as exc:
+            except ApiError as exc:
                 log.warning("cannot resolve selected station: %s", exc)
                 return None
         resolved = self._resolved_favourites()
@@ -600,23 +535,17 @@ class TflService:
     def home(self) -> Home | None:
         return self.store.data.home
 
-    async def set_home(self, postcode: str) -> None:
-        postcode = re.sub(r"\s+", "", postcode).upper()
-        if not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}", postcode):
-            raise ValueError("That doesn't look like a full UK postcode")
-        # TfL turns the postcode into a place as part of planning a journey, so
-        # ask for one to somewhere that always exists.
+    async def set_home(self, address: str) -> None:
         try:
-            data = await self.client.journeys(postcode, "940GZZLUKSX")
-            point = data["journeys"][0]["legs"][0]["departurePoint"]
-            lat, lon = float(point["lat"]), float(point["lon"])
-        except (TflNotFound, KeyError, IndexError, TypeError, ValueError) as exc:
-            raise ValueError("TfL doesn't know that postcode") from exc
-        home = Home(postcode=f"{postcode[:-3]} {postcode[-3:]}", lat=lat, lon=lon)
+            home = await self.provider.find_home(address.strip())
+        except ApiNotFound as exc:
+            raise ValueError("That address wasn't found") from exc
         self.store.data.home = home
         self.store.save()
-        # Have the walks ready for the reply, unless TfL is being slow.
-        walks = [self.extras.wait_for_walk(f.station, home) for f in await self.favourites() if f.station]
+        # Have the walks ready for the reply, unless the API is being slow.
+        walks = [
+            self.cache.wait(*self._walk_args(f.station, home)) for f in await self.favourites() if f.station
+        ]
         try:
             await asyncio.wait_for(asyncio.gather(*walks), 12)
         except asyncio.TimeoutError:
@@ -669,11 +598,20 @@ class TflService:
                     lines=f.config.lines,
                     station_name=(full.name if full else None) or f.config.label or f.config.name or f.config.id,
                     all_lines=full.lines if full else [],
-                    walk_minutes=self.extras.walk(f.station, self.home) if f.station else None,
+                    walk_minutes=self.cache.get(*self._walk_args(f.station, self.home))
+                    if f.station and self.home
+                    else None,
                     error=f.error,
                 )
             )
-        return SettingsResponse(home=self.home.postcode if self.home else None, stations=stations)
+        return SettingsResponse(
+            home=self.home.address if self.home else None,
+            home_hint=self.provider.home_hint,
+            home_service=self.provider.home_service or self.provider.name,
+            city=self.provider.city,
+            operator=self.provider.name,
+            stations=stations,
+        )
 
     # ---------------------------------------------------------------- persistence
 
@@ -742,23 +680,24 @@ class TflService:
 
     # -------------------------------------------------------------------- display
 
-    async def get_display(self, limit: int | None = None, disrupted_only: bool = False) -> DisplayResponse:
+    async def get_display(self, limit: int | None = None) -> DisplayResponse:
         """Everything the screen shows, in one payload."""
-        try:
-            status = await self.get_status(disrupted_only=disrupted_only)
-            status_error = None
-        except TflError as exc:
-            status, status_error = None, str(exc)
         selection = await self.get_selection()
+        station, line = selection.station, selection.line
+        try:
+            status = await self.get_status(([line] if line else station.lines) if station else None)
+            status_error = None
+        except ApiError as exc:
+            status, status_error = None, str(exc)
         arrivals, arrivals_error = None, None
-        if selection.station:
-            line_filter = selection.line.id if selection.line else None
+        if station:
             try:
-                arrivals = await self.get_arrivals(selection.station, line_filter, limit)
-            except TflError as exc:
+                arrivals = await self.get_arrivals(station, line.id if line else None, limit)
+            except ApiError as exc:
                 arrivals_error = str(exc)
         else:
-            arrivals_error = "no station selected"
+            errors = [f.error for f in self._favourites if f.error]
+            arrivals_error = errors[0] if errors else "no station selected"
         return DisplayResponse(
             generated_at=self._now(),
             status=status,
@@ -766,7 +705,5 @@ class TflService:
             selection=selection,
             arrivals=arrivals,
             arrivals_error=arrivals_error,
-            info=self.extras.info(selection.station, selection.line, self.home)
-            if selection.station
-            else StationInfo(),
+            info=self.info(station, line) if station else StationInfo(),
         )

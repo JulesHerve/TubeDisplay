@@ -1,3 +1,3 @@
-"""Backend for a TfL line status and live arrivals display."""
+"""Backend for a metro departures display."""
 
 __version__ = "0.1.0"

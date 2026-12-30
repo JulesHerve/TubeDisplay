@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
   <title>TubeDisplay</title>
-  <link rel="preload" href="/static/fonts/DotGothic16.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/display.css">
+  <link rel="stylesheet" href="/static/city.css">
 </head>
 <body>
   <!-- Made for a 3.5" 480×320 screen. Bigger windows show it scaled up, centred. -->
@@ -14,35 +15,20 @@
       <div class="station" id="station" role="button" title="Next station"></div>
       <div class="filter" id="filter" role="button" title="Change line"></div>
     </header>
-
     <div class="strip" id="strip"></div>
-
-    <article class="next" id="next" title="Next train">
-      <div class="top">
-        <div class="info">
-          <div class="tag" id="tag"></div>
-          <div class="dest" id="dest">LOADING</div>
-        </div>
-        <div class="when">
-          <span class="count" id="count"></span>
-          <span class="unit" id="unit"></span>
-        </div>
-      </div>
-      <div class="bottom">
-        <div class="loc" id="loc"></div>
-        <div class="platform" id="platform"></div>
-      </div>
-    </article>
-
+    <div class="columns" id="columns"></div>
+    <article class="next" id="next" title="Next train"></article>
     <ol class="list" id="list"></ol>
-
-    <footer class="ticker">
-      <div class="ticker-track" id="ticker-track"></div>
+    <footer class="ticker" id="ticker">
+      <div class="ticker-lead" id="ticker-lead"></div>
+      <div class="ticker-window"><div class="ticker-track" id="ticker-track"></div></div>
     </footer>
 
     <!-- Covers the screen: a train's next stops, or Wi-Fi set-up. -->
     <section class="overlay" id="overlay" hidden></section>
   </main>
+  <!-- city.js says what goes in each part; display.js does the rest. -->
+  <script src="/static/city.js"></script>
   <script src="/static/display.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""Settings loaded from config.yaml, with the TfL key taken from the environment / .env."""
+"""Settings loaded from config.yaml, with the API key taken from the environment / .env."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-SUPPORTED_MODES = ("tube", "overground", "elizabeth-line", "dlr", "tram")
 INPUT_ACTIONS = (
     "page-next",
     "page-prev",
@@ -35,10 +34,9 @@ class StationConfig(BaseModel):
 
 class Settings(BaseModel):
     app_key: str | None = None
-    base_url: str = "https://api.tfl.gov.uk"
-    modes: list[str] = Field(default_factory=lambda: list(SUPPORTED_MODES))
-    status_interval: int = Field(60, ge=10)
-    arrivals_interval: int = Field(30, ge=10)
+    # Seconds between refreshes; unset = what suits this city's API.
+    status_interval: int | None = Field(None, ge=10)
+    arrivals_interval: int | None = Field(None, ge=10)
     arrivals_limit: int = Field(10, ge=1, le=50)
     host: str = "127.0.0.1"
     port: int = 8000
@@ -66,25 +64,15 @@ class Settings(BaseModel):
             raise ValueError("each button needs its own GPIO pin")
         return buttons
 
-    @field_validator("modes")
-    @classmethod
-    def _check_modes(cls, modes: list[str]) -> list[str]:
-        unknown = sorted(set(modes) - set(SUPPORTED_MODES))
-        if unknown:
-            raise ValueError(f"unsupported modes {unknown}; choose from {list(SUPPORTED_MODES)}")
-        if not modes:
-            raise ValueError("at least one mode is required")
-        return modes
 
-
-def load_settings(path: str | Path | None = None) -> Settings:
-    """Load config.yaml (or $TUBEDISPLAY_CONFIG) and the TFL_APP_KEY from env/.env."""
+def load_settings(path: str | Path | None = None, key_name: str = "") -> Settings:
+    """Load config.yaml (or $TUBEDISPLAY_CONFIG), and the API key from env/.env."""
     load_dotenv()
     config_path = Path(path or os.environ.get("TUBEDISPLAY_CONFIG", "config.yaml"))
     data: dict = {}
     if config_path.exists():
         data = yaml.safe_load(config_path.read_text()) or {}
-    key = os.environ.get("TFL_APP_KEY", "").strip()
+    key = os.environ.get(key_name, "").strip() if key_name else ""
     if key:
         data["app_key"] = key
     return Settings(**data)

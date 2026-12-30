@@ -8,11 +8,12 @@ import logging
 import uvicorn
 
 from .api import create_app
+from .city import City
 from .config import load_settings
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="TfL status/arrivals backend for a display")
+    parser = argparse.ArgumentParser(description=f"{City.city} metro departures for a display")
     parser.add_argument("--config", help="path to config.yaml (default: ./config.yaml)")
     parser.add_argument("--host", help="override host from config")
     parser.add_argument("--port", type=int, help="override port from config")
@@ -24,9 +25,9 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    # httpx logs every request URL at INFO, and TfL URLs include the API key.
+    # httpx logs every request URL at INFO: too much, and some include a home address.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    settings = load_settings(args.config)
+    settings = load_settings(args.config, City.key_name)
     if args.host:
         settings.host = args.host
     if args.port:
@@ -34,7 +35,8 @@ def main() -> None:
     if args.wifi_setup:
         settings.wifi_setup = True
     if not settings.app_key:
-        logging.getLogger("tubedisplay").info("no TFL_APP_KEY set; using anonymous TfL access")
+        need = "nothing will load until it is" if City.key_required else "using anonymous access"
+        logging.getLogger("tubedisplay").warning("%s is not set in .env; %s", City.key_name, need)
 
     # No access log: the screen polls every few seconds, which would fill the
     # journal (and wear the Pi's SD card) with a line per request.

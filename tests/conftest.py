@@ -1,103 +1,91 @@
 from __future__ import annotations
 
-import json
-import re
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
-import httpx
 import pytest
 
 from tubedisplay.config import Settings, StationConfig
-from tubedisplay.service import TflService
-from tubedisplay.tfl_client import TflClient
+from tubedisplay.models import Home, Notice, SearchResult, Station, StationLine
+from tubedisplay.provider import ApiError, ApiNotFound, Call, Provider, Train, match_names
+from tubedisplay.service import DisplayService
 
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-def load(name: str):
-    return json.loads((FIXTURES / name).read_text())
-
-
-def make_arrival(
-    naptan: str,
-    line: str,
-    mode: str,
-    seconds: int,
-    towards: str = "",
-    destination: str = "Somewhere Underground Station",
-    platform: str = "Platform 1",
-    location: str = "",
-) -> dict:
-    return {
-        "naptanId": naptan,
-        "lineId": line,
-        "lineName": line.title(),
-        "modeName": mode,
-        "timeToStation": seconds,
-        "towards": towards,
-        "destinationName": destination,
-        "platformName": platform,
-        "direction": "outbound",
-        "currentLocation": location,
-        "expectedArrival": "2026-11-12T20:00:00Z",
-    }
+RED = StationLine(id="red", name="Red Line", short="RD", colour="#BF0D3E", text_colour="#FFFFFF")
+BLUE = StationLine(id="blue", name="Blue Line", short="BL", colour="#009CDE", text_colour="#000000")
+STATIONS = [
+    Station(id="A1", name="Central", lines=[RED, BLUE], stop_ids=["a"], lat=10.0, lon=20.0),
+    Station(id="B2", name="Park Street", lines=[RED], stop_ids=["b"], lat=10.01, lon=20.0),
+]
 
 
-class FakeTfl:
-    """An httpx transport that serves recorded TfL fixtures."""
+def train(line: StationLine, seconds: float, destination: str = "North End", **extra) -> Train:
+    return Train(id=f"{line.id}-{seconds}", line=line, destination=destination, seconds=seconds, **extra)
+
+
+class FakeProvider(Provider):
+    """A made-up city, for testing everything that isn't about a real one."""
+
+    name = "Metro"
+    city = "Testville"
+    key_name = "TEST_KEY"
+    base_url = "https://example.invalid"
 
     def __init__(self) -> None:
-        self.calls: list[str] = []
-        self.arrivals: dict[str, list[dict]] = {}
-        self.failing: set[str] = set()  # path prefixes that return HTTP 500
+        super().__init__("key")
+        self.board = [train(RED, 95), train(BLUE, 200, "Harbour"), train(RED, 400)]
+        self.problems: list[Notice] = []
         self.down = False
-        self.hub = load("stoppoint_HUBSRA.json")
-        self.status = load("line_status.json")
+        self.asked: list[str] = []
 
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        self.calls.append(path)
+    def _ask(self, what: str) -> None:
+        self.asked.append(what)
         if self.down:
-            raise httpx.ConnectError("network down", request=request)
-        if any(path.startswith(p) for p in self.failing):
-            return httpx.Response(500)
-        if path.startswith("/Line/Mode/"):
-            return httpx.Response(200, json=self.status)
-        if path.startswith("/StopPoint/Search/"):
-            query = path.rsplit("/", 1)[1].lower()
-            data = load("search_stratford.json") if "stratford" in query else {"matches": []}
-            return httpx.Response(200, json=data)
-        if m := re.fullmatch(r"/StopPoint/([^/]+)/Arrivals", path):
-            return httpx.Response(200, json=self.arrivals.get(m.group(1), []))
-        if m := re.fullmatch(r"/StopPoint/([^/]+)", path):
-            stop_id = m.group(1)
-            if stop_id == "HUBSRA":
-                return httpx.Response(200, json=self.hub)
-            for child in self.hub["children"]:
-                if child["naptanId"] == stop_id:
-                    return httpx.Response(200, json=child)
-            return httpx.Response(404, json={"message": "not found"})
-        return httpx.Response(404)
+            raise ApiError("Could not reach Metro")
 
-    def count(self, prefix: str) -> int:
-        return sum(1 for c in self.calls if c.startswith(prefix))
+    def now(self) -> datetime:
+        return datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
+
+    async def search(self, query):
+        self._ask("search")
+        return [SearchResult(id=s.id, name=s.name) for s in match_names(query, STATIONS)]
+
+    async def station(self, station_id):
+        self._ask("station")
+        for s in STATIONS:
+            if s.id == station_id.upper():
+                return s
+        raise ApiNotFound("no")
+
+    async def trains(self, station):
+        self._ask("trains")
+        return list(self.board)
+
+    async def notices(self):
+        self._ask("notices")
+        return self.problems
+
+    async def calls(self, train, station, seconds):
+        return [Call("Next", seconds + 120), Call("After", seconds + 300, True)]
+
+    async def crowding(self, station, trains):
+        return "Busy"
+
+    async def find_home(self, text):
+        if text == "nowhere":
+            raise ApiNotFound("no")
+        return Home(address=text, lat=10.0, lon=20.01)
 
 
 class FakeClock:
     def __init__(self) -> None:
         self.mono = 1000.0
-        # Deliberately far from the fixture timestamps: countdowns must not
-        # depend on the wall clock.
-        self.wall = datetime(2030, 1, 1, tzinfo=timezone.utc)
 
     def advance(self, seconds: float) -> None:
         self.mono += seconds
 
 
 @pytest.fixture
-def fake() -> FakeTfl:
-    return FakeTfl()
+def fake() -> FakeProvider:
+    return FakeProvider()
 
 
 @pytest.fixture
@@ -108,23 +96,23 @@ def clock() -> FakeClock:
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
+        app_key="key",
         state_file=tmp_path / "state.json",
         user_file=tmp_path / "settings.json",
         stations=[
-            StationConfig(id="HUBSRA", label="Stratford"),
-            StationConfig(id="940GZZLUSTD", label="Stratford Tube", lines=["jubilee"]),
-            StationConfig(name="Stratford"),
+            StationConfig(id="A1"),
+            StationConfig(id="A1", label="Central Red", lines=["red"]),
+            StationConfig(name="park street"),
         ],
     )
 
 
 @pytest.fixture
-async def client(fake):
-    c = TflClient(transport=httpx.MockTransport(fake.handler))
-    yield c
-    await c.aclose()
+def service(settings, fake, clock) -> DisplayService:
+    return DisplayService(settings, fake, monotonic=lambda: clock.mono)
 
 
-@pytest.fixture
-def service(settings, client, clock) -> TflService:
-    return TflService(settings, client, clock=lambda: clock.wall, monotonic=lambda: clock.mono)
+def notice(line, text, category="minor", starts=None, ends=None) -> Notice:
+    start = FakeProvider().now() + timedelta(hours=starts) if starts is not None else None
+    end = FakeProvider().now() + timedelta(hours=ends) if ends is not None else None
+    return Notice(lines=[line], text=text, category=category, starts=start, ends=end)

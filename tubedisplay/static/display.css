@@ -1,19 +1,19 @@
-/* Made for the OSOYOO 3.5" 480×320 screen. Sizes are in --u = 1% of the width
-   of a 3:2 box that fits the window, so at 480×320 one u is 4.8px: most text
-   is 24px (5u), the destination 40px and the countdown 72px. Bigger windows
-   (e.g. previewing on a computer) show the same box scaled up and centred. */
+/* What every city's display shares. Colours, type and the layout of the train
+   card and rows are in city.css.
 
-@font-face {
-  font-family: "DotGothic16";
-  src: url("/static/fonts/DotGothic16.woff2") format("woff2");
-  font-display: block;
-}
+   Made for the OSOYOO 3.5" 480×320 screen. Sizes are in --p: one pixel on that
+   screen. Bigger windows (e.g. previewing on a computer) show the same box
+   scaled up and centred. */
 
 :root {
-  --u: min(1vw, 1.5vh);
+  --p: min(100vw / 480, 100vh / 320);
+  --bg: #0b0b0b;
+  --text: #fff;
+  --dim: #c6c6c6;
+  --rule: #2b2b2b;
   --line: #3b3b3b;
-  --on-line: #ffffff;
-  --amber: #ffb52e;
+  --on-line: #fff;
+  --accent: #ffc72c; /* headings on the next stops and Wi-Fi pages */
 }
 
 * { box-sizing: border-box; }
@@ -32,211 +32,102 @@ html, body {
 body {
   display: grid;
   place-items: center;
-  font-family: "DotGothic16", ui-monospace, monospace;
-  text-transform: uppercase;
-  color: #f2f2f2;
+  color: var(--text);
+  font-family: var(--font); /* from fonts.css */
+  text-transform: var(--case, none);
 }
-
 body.kiosk, body.kiosk * { cursor: none !important; }
 /* On the Pi, Chromium's window can't be narrower than 500px, so it hangs off
    the right of the 480px screen: pin the display to the top-left corner. */
 body.kiosk { place-items: start; }
 
 .screen {
-  width: calc(var(--u) * 100);
-  height: calc(var(--u) * 66.667);
+  position: relative;
+  width: calc(var(--p) * 480);
+  height: calc(var(--p) * 320);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: #141414;
-  overflow: hidden;
-  position: relative;
+  background: var(--bg);
+  line-height: 1;
 }
 
-/* ------------------------------------------------------------- header */
+/* One line, cut off with "…". The padding keeps accents and descenders, which
+   stick out of a line-height of 1, from being cut off too. */
+.clip {
+  min-width: 0;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .head {
   flex: none;
-  height: calc(var(--u) * 8.33);
   display: flex;
   align-items: center;
-  gap: calc(var(--u) * 2.5);
-  padding: 0 calc(var(--u) * 3);
-  border-bottom: calc(var(--u) * 0.3) solid #2a2a2a;
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
+  gap: calc(var(--p) * 10);
+  padding: 0 calc(var(--p) * 14);
+  border-bottom: calc(var(--p) * 0.7) solid var(--rule);
 }
-.station {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
+.station { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; cursor: pointer; }
 .filter {
   flex: none;
-  max-width: calc(var(--u) * 46);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: calc(var(--u) * 0.6) calc(var(--u) * 2);
-  border: calc(var(--u) * 0.4) solid #5a5a5a;
-  border-radius: 999px;
-  color: #c8c8c8;
+  align-self: stretch;
+  min-width: calc(var(--p) * 60); /* room for a finger, even when empty */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   cursor: pointer;
 }
-.filter:empty { display: none; }
-.filter.on { background: var(--line); border-color: var(--line); color: var(--on-line); }
-
-/* ----------------------------------- ---------- walk, crowding, weather */
+/* With a line chosen, the others fade. */
+.filter .off { opacity: 0.25; }
 
 .strip {
   flex: none;
-  height: calc(var(--u) * 6.25);
-  margin-top: calc(var(--u) * 0.6);
-  padding: 0 calc(var(--u) * 3);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(var(--u) * 3);
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
+  gap: calc(var(--p) * 10);
+  padding: 0 calc(var(--p) * 14);
   white-space: nowrap;
-  color: #c8c8c8;
+  color: var(--dim);
 }
-.strip:empty { display: none; }
-.strip span { display: flex; align-items: center; gap: calc(var(--u) * 1.4); }
-.strip svg { width: calc(var(--u) * 4.6); height: calc(var(--u) * 4.6); fill: #8f8f8f; }
-
-/* ------------------------------------------------------ next-train card */
-
-.next {
-  flex: 1;
-  min-height: 0;
-  margin: calc(var(--u) * 0.6) calc(var(--u) * 1.67) calc(var(--u) * 0.4);
-  padding: calc(var(--u) * 1.4) calc(var(--u) * 3);
-  border-radius: calc(var(--u) * 2.5);
-  background: var(--line);
-  color: var(--on-line);
-  display: flex;
-  flex-direction: column;
-  cursor: pointer;
-  transition: background-color 0.4s, color 0.4s;
+.strip span { display: flex; align-items: center; gap: calc(var(--p) * 5); }
+svg.icon {
+  flex: none;
+  width: calc(var(--p) * 16);
+  height: calc(var(--p) * 16);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
+.columns:empty { display: none; }
+
+.next { cursor: pointer; overflow: hidden; }
 .next.flip { animation: flip 0.22s ease-out; }
 @keyframes flip {
-  from { opacity: 0; transform: translateY(calc(var(--u) * 1)); }
+  from { opacity: 0; transform: translateY(calc(var(--p) * 5)); }
   to { opacity: 1; transform: none; }
 }
+/* No trains, or an error: a message in place of the card and the rows. */
+.next.empty { flex: 1; height: auto; display: flex; padding: 0; background: none; color: var(--text); }
+.next.empty + .list { display: none; }
+.empty .message { text-align: center; font-size: calc(var(--p) * 18); }
+.message p.empty-title { color: var(--text); font-size: calc(var(--p) * 28); }
 
-.top { flex: 1; min-height: 0; display: flex; gap: calc(var(--u) * 2); }
-.bottom {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 2);
-  height: calc(var(--u) * 5.8);
-}
-.info { flex: 1; min-width: 0; }
-.tag, .loc {
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tag { opacity: 0.85; }
-.loc { flex: 1; min-width: 0; }
-.platform {
-  flex: none;
-  padding: calc(var(--u) * 0.4) calc(var(--u) * 1.6);
-  border-radius: calc(var(--u) * 1);
-  background: var(--on-line);
-  color: var(--line);
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
-}
-.platform:empty { display: none; }
-.dest {
-  margin-top: calc(var(--u) * 0.4);
-  font-size: calc(var(--u) * 7.5);
-  line-height: 1;
-  max-height: 2em;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.dest.small { font-size: calc(var(--u) * 5); max-height: 3em; }
+.list { flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.list li { cursor: pointer; }
 
-.when {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-}
-.count { font-size: calc(var(--u) * 13.33); line-height: 0.9; }
-.count.word { font-size: calc(var(--u) * 10); }
-.unit { font-size: calc(var(--u) * 5); line-height: 1; margin-top: calc(var(--u) * 0.6); }
-
-/* ------------------------------------------------------ following trains */
-
-.list {
-  flex: none;
-  height: calc(var(--u) * 14);
-  overflow: hidden;
-  list-style: none;
-  margin: 0;
-  padding: 0 calc(var(--u) * 1.67) 0 calc(var(--u) * 3);
-}
-.list li {
-  height: calc(var(--u) * 7);
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 2);
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
-  border-bottom: calc(var(--u) * 0.3) solid #262626;
-  cursor: pointer;
-}
-.list li::before {
-  content: "";
-  flex: none;
-  width: calc(var(--u) * 1.2);
-  height: calc(var(--u) * 5);
-  border-radius: calc(var(--u) * 0.3);
-  background: var(--row);
-  /* a faint edge so very dark lines (Northern is black) still show */
-  box-shadow: inset 0 0 0 calc(var(--u) * 0.25) rgba(255, 255, 255, 0.22);
-}
-.time { flex: none; width: 6.5ch; }
-.row-platform { flex: none; color: #9a9a9a; }
-.row-dest { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* --------------------------------------------------------------- ticker */
-
-.ticker {
-  flex: none;
-  height: calc(var(--u) * 7.8);
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  background: #0b0b0b;
-  border-top: calc(var(--u) * 0.25) solid #262626;
-}
-
-/* The glow is a text-shadow, drawn once into the moving layer. (A CSS filter
-   here would be redrawn on every animation frame, which a Pi 3B feels.) */
-.ticker-track {
-  display: flex;
-  white-space: nowrap;
-  color: var(--amber);
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
-  text-shadow: 0 0 calc(var(--u) * 0.6) rgba(255, 160, 20, 0.6);
-  will-change: transform;
-}
-.ticker-track span { padding-right: calc(var(--u) * 12); }
-
+.ticker { flex: none; display: flex; align-items: center; overflow: hidden; }
+.ticker-lead { flex: none; display: flex; align-items: center; }
+.ticker-lead:empty { display: none; }
+.ticker-window { flex: 1; min-width: 0; overflow: hidden; }
+.ticker-track { display: flex; white-space: nowrap; will-change: transform; }
+.ticker-track span + span { padding-left: calc(var(--p) * 60); }
 @keyframes scroll { to { transform: translateX(var(--shift)); } }
 
 /* -------------------------------------------- next stops, Wi-Fi set-up */
@@ -246,46 +137,59 @@ body.kiosk { place-items: start; }
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: #141414;
-  font-size: calc(var(--u) * 5);
-  line-height: 1;
+  background: var(--bg);
+  font-size: calc(var(--p) * 20);
 }
 .overlay[hidden] { display: none; }
 .overlay header {
   flex: none;
-  height: calc(var(--u) * 10);
+  height: calc(var(--p) * 46);
   display: flex;
   align-items: center;
-  gap: calc(var(--u) * 2);
-  padding: 0 calc(var(--u) * 3);
-  background: var(--row);
-  color: var(--on-row);
+  gap: calc(var(--p) * 10);
+  padding: 0 calc(var(--p) * 14);
+  background: var(--line);
+  color: var(--on-line);
 }
-.overlay header b {
-  flex: 1;
-  min-width: 0;
-  font-weight: normal;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.overlay header b { flex: 1; font-weight: inherit; }
+.stops { flex: 1; list-style: none; margin: 0; padding: 0 calc(var(--p) * 14); }
+.stops li {
+  height: calc(var(--p) * 34);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--p) * 14);
 }
-.stops { flex: 1; list-style: none; margin: 0; padding: calc(var(--u) * 0.6) calc(var(--u) * 3) 0; }
-.stops li { height: calc(var(--u) * 7); display: flex; align-items: center; gap: calc(var(--u) * 3); }
-.stops li + li { border-top: calc(var(--u) * 0.3) solid #262626; }
-.stops time { flex: none; width: 6ch; color: var(--amber); }
-.stops span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stops em { flex: none; font-style: normal; color: #9a9a9a; }
+.stops li + li { border-top: calc(var(--p) * 0.7) solid var(--rule); }
+.stops time, .stops em { font-variant-numeric: tabular-nums; }
+.stops time { flex: none; color: var(--accent); }
+.stops span { flex: 1; }
+.stops em { flex: none; font-style: normal; color: var(--dim); }
 .overlay footer {
   flex: none;
-  height: calc(var(--u) * 7);
+  height: calc(var(--p) * 34);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 calc(var(--u) * 3);
-  color: #9a9a9a;
+  padding: 0 calc(var(--p) * 14);
+  color: var(--dim);
+  font-size: calc(var(--p) * 16);
 }
-.message { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 1.6); padding: 0 calc(var(--u) * 4); }
-.message p { margin: 0; color: #c8c8c8; line-height: 1.2; }
+.message {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--p) * 8);
+  padding: 0 calc(var(--p) * 18);
+  line-height: 1.2;
+}
+.message p { margin: 0; color: var(--dim); }
 .message p.error { color: #ff8a75; }
 /* Names, passwords and addresses exactly as they must be typed. */
-.message strong { display: block; font-weight: normal; font-size: calc(var(--u) * 6.67); color: var(--amber); text-transform: none; overflow-wrap: anywhere; }
+.message strong {
+  display: block;
+  font-size: calc(var(--p) * 28);
+  color: var(--accent);
+  text-transform: none;
+  overflow-wrap: anywhere;
+}

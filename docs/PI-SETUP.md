@@ -23,7 +23,7 @@ The screen setup follows OSOYOO's own guide for the Pi 3 on current Raspberry Pi
 3. When asked about OS customisation, choose **Edit settings** and set:
    - hostname: `tubedisplay`
    - a username and password (remember them)
-   - your Wi-Fi name, password and country (GB)
+   - your Wi-Fi name, password and country
    - under **Services**: enable SSH with password authentication
 4. Write the card. Don't put it in the Pi yet.
 
@@ -80,12 +80,15 @@ Your GitHub repository is private, so the Pi needs a read-only access token to d
    ```bash
    sudo apt install -y git
    cd ~
-   git clone https://github.com/julesherve/tubedisplay.git TubeDisplay
+   git clone -b @BRANCH@ https://github.com/julesherve/tubedisplay.git TubeDisplay
    ```
    Username: your GitHub username. Password: **paste the token** (not your GitHub password;
    right-click pastes in Command Prompt).
 3. So you don't have to paste it again for updates:
    `git -C ~/TubeDisplay config credential.helper store` (saved on the first `git pull`).
+
+Each city has its own branch: `-b @BRANCH@` is what makes this one show @CITY@. If the Pi
+already has another city's TubeDisplay, see "Switching to another city" below.
 
 ## 6. Add your API key
 
@@ -96,7 +99,7 @@ PC** (not the SSH window):
 scp C:\Users\Jules\TubeDisplay\.env jules@tubedisplay.local:~/TubeDisplay/.env
 ```
 
-(Or on the Pi: `nano ~/TubeDisplay/.env`, type `TFL_APP_KEY=your-key`, then Ctrl+O, Enter, Ctrl+X.)
+(Or on the Pi: `nano ~/TubeDisplay/.env`, type `@KEY@=your-key`, then Ctrl+O, Enter, Ctrl+X.)
 Never put the key in `config.yaml` or `.env.example`; `.env` is the only file that isn't
 uploaded to GitHub.
 
@@ -132,8 +135,8 @@ not to this screen.
 
 ## 9. Check the touch
 
-Tap the card for the next train, a row to show that train, the station name for the next
-station, and the line chip to filter by line. After 30 seconds the card goes back to the
+Tap the big train for the one after it, a row to show that train, the station name for the
+next station, and the top right corner to filter by line. After 30 seconds the card goes back to the
 next train. **Hold** a train for half a second to see its next stops. The touch is resistive, so press firmly (a fingernail works well).
 
 If taps land in the wrong place, calibrate. Over SSH:
@@ -157,7 +160,7 @@ top (so re-running the installer keeps your calibration), save, and `sudo reboot
 On a phone on the same Wi-Fi, open `http://` + the Pi's IP address + `:8000/settings`, e.g.
 `http://192.168.0.130:8000/settings` (the installer prints it; `hostname -I` shows the address).
 Under **Stations**, search for each station and tap **Add**. Under **Set-up**, enter your
-postcode for walking times and the weather. Add the page to your home screen to keep it handy.
+address for walking times and the weather. Add the page to your home screen to keep it handy.
 
 **Moving house, or a new router?** After two minutes with no network, the screen shows a Wi-Fi
 name, a password and an address. Join that Wi-Fi on your phone, open the address, and pick your
@@ -167,6 +170,13 @@ new network. If your phone says there's no internet, choose to stay connected.
 
 - **Update to the latest code:** `cd ~/TubeDisplay && git pull && bash deploy/install-pi.sh && sudo reboot`
   (the screen setup is only done once; re-running is safe).
+- **Switching to another city:** the branches are `london`, `washington`, `boston`, `paris`,
+  `singapore` and `sydney`. Stations belong to a city, so clear the saved ones:
+  ```bash
+  cd ~/TubeDisplay && git fetch && git switch paris && rm -f settings.json state.json
+  ```
+  Then add that city's key to `.env` (`.env.example` shows its name; keys for several cities can
+  sit side by side) and run `SKIP_SCREEN=1 bash deploy/install-pi.sh && sudo reboot`.
 - **After changing `config.yaml` or `.env`:** `sudo systemctl restart tubedisplay`
 - **Is the backend running?** `systemctl status tubedisplay`, or its log: `journalctl -u tubedisplay -f`
 - **Turn it off safely:** `sudo poweroff`, wait for the green light to stop flashing, then unplug.
@@ -176,8 +186,9 @@ new network. If your phone says there's no internet, choose to stay connected.
 
 | Problem | Fix |
 | --- | --- |
+| "Unavailable", with a message about the API key | Check `@KEY@` in `~/TubeDisplay/.env`, then `sudo systemctl restart tubedisplay` |
 | Screen still white 3 minutes after the install and reboot | Unplug the power for 10 seconds and plug it in again. Check the screen is fully seated on pins 1–26. Then the checks below. |
-| Display shows but says "LOADING" or "CONNECTION LOST" | The backend isn't answering: `sudo systemctl restart tubedisplay` and check its log; check the Pi has internet |
+| Display shows but stays on "Loading" or "Connection lost" | The backend isn't answering: `sudo systemctl restart tubedisplay` and check its log; check the Pi has internet |
 | Picture flickers, has stripes, or the Pi is unstable | Lower the screen's speed: in `/boot/firmware/config.txt` change `speed=20000000` to `speed=16000000`, then reboot |
 | Picture upside down (or you want it turned round) | See "Turning the screen upside down" below |
 | Taps land in the wrong place | Step 9 |

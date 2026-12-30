@@ -85,8 +85,12 @@ function renderRemote() {
   const sign = $("sign");
   sign.removeAttribute("style");
   paint(sign, line);
-  $("sign-station").textContent = station ? station.name : "No stations yet";
-  $("sign-line").textContent = !station ? "Add one in the Stations tab" : line ? `${line.name} only` : "All lines";
+  // Stations that can't be loaded, for example because the API key is missing.
+  const problem = settings.stations.find((s) => s.error)?.error;
+  $("sign-station").textContent = station ? station.name : problem ? "Not working yet" : "No stations yet";
+  $("sign-line").textContent = !station
+    ? problem || "Add one in the Stations tab"
+    : line ? `${line.name} only` : "All lines";
   document.querySelectorAll("[data-press]").forEach((b) => { b.disabled = !station; });
 
   const lines = station && station.lines.length > 1 ? [null, ...station.lines] : station?.lines || [];
@@ -234,7 +238,7 @@ async function search() {
     return;
   }
   if (mine !== searchCount) return; // typed more since
-  note("search-note", found.length ? "" : `No Tube, Overground, Elizabeth line, DLR or tram station matches “${q}”.`);
+  note("search-note", found.length ? "" : `No ${settings.city} station matches “${q}”.`);
   $("results").replaceChildren(...found.slice(0, 8).map((s) => {
     const row = el("button", { type: "button", className: "row" },
       el("span", { className: "name", textContent: s.name }), el("span", { className: "side on", textContent: "Add" }));
@@ -250,7 +254,9 @@ async function search() {
 // --------------------------------------------------------------------- home
 
 function renderHome() {
-  if (document.activeElement !== $("postcode")) $("postcode").value = settings.home || "";
+  if (document.activeElement !== $("address")) $("address").value = settings.home || "";
+  $("home-hint").textContent = settings.home_hint;
+  $("home-service").textContent = settings.home_service;
   $("home-remove").hidden = !settings.home;
   $("walks").replaceChildren(...(settings.home ? settings.stations : []).map((s) =>
     el("li", {}, el("div", { className: "row" },
@@ -260,10 +266,10 @@ function renderHome() {
 
 $("home-form").onsubmit = async (e) => {
   e.preventDefault();
-  $("postcode").blur();
-  note("home-note", "Checking with TfL");
+  $("address").blur();
+  note("home-note", "Looking it up");
   try {
-    apply(await api("PUT", "/api/settings/home", { postcode: $("postcode").value }));
+    apply(await api("PUT", "/api/settings/home", { address: $("address").value }));
     note("home-note", "Saved. The walk to each of your stations:");
     if (settings.stations.some((s) => s.walk_minutes == null)) setTimeout(loadSettings, 8000);
   } catch (error) {
@@ -273,7 +279,7 @@ $("home-form").onsubmit = async (e) => {
 $("home-remove").onclick = async () => {
   try {
     apply(await api("DELETE", "/api/settings/home"));
-    note("home-note", "Postcode removed.");
+    note("home-note", "Address removed.");
   } catch (error) {
     note("home-note", error.message, true);
   }

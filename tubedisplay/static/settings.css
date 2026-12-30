@@ -1,11 +1,5 @@
 /* The phone page. Same black, white and amber as the display. */
 
-@font-face {
-  font-family: "DotGothic16";
-  src: url("/static/fonts/DotGothic16.woff2") format("woff2");
-  font-display: swap;
-}
-
 :root {
   color-scheme: dark;
   --bg: #141414;
@@ -78,8 +72,8 @@ form > input { margin-bottom: 14px; }
   border-radius: 14px;
   background: var(--line, #3b3b3b);
   color: var(--on-line, #fff);
-  font-family: "DotGothic16", ui-monospace, monospace;
-  text-transform: uppercase;
+  font-family: var(--font); /* the display's, from fonts.css */
+  text-transform: var(--case, none);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
 .sign p { margin: 0 0 6px; font-size: 18px; }

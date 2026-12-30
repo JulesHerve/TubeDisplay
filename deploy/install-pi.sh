@@ -149,6 +149,8 @@ step "Installing TubeDisplay into $REPO/.venv"
 cd "$REPO"
 [ -d .venv ] || python3 -m venv --system-site-packages .venv
 .venv/bin/pip install --quiet -e .
+CITY="$(.venv/bin/python -c 'from tubedisplay.city import City; print(City.city)')"
+echo "   This branch shows: $CITY"
 
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -174,7 +176,7 @@ fi
 step "Starting the backend at boot (service: tubedisplay)"
 sudo tee /etc/systemd/system/tubedisplay.service >/dev/null <<EOF
 [Unit]
-Description=TubeDisplay TfL backend
+Description=TubeDisplay backend
 After=network-online.target
 Wants=network-online.target
 
