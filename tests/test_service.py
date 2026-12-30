@@ -128,6 +128,11 @@ async def test_next_stops(service):
         await service.next_stops("gone")
 
 
+async def test_home_from_a_maps_coordinates(service):
+    await service.set_home(" 10.0, 20.01 ")
+    assert (service.home.lat, service.home.lon) == (10.0, 20.01)
+
+
 async def test_home_walk_and_crowding(service):
     await service.set_home("1 Main St")
     display = await service.get_display()
