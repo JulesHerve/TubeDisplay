@@ -1,0 +1,5 @@
+/* Used by the display and by the sign on the phone page. */
+@font-face { font-family: "Fira Sans"; src: url("/static/fonts/FiraSans-500.woff2") format("woff2"); font-weight: 500; font-display: block; }
+@font-face { font-family: "Fira Sans"; src: url("/static/fonts/FiraSans-600.woff2") format("woff2"); font-weight: 600; font-display: block; }
+@font-face { font-family: "Fira Sans"; src: url("/static/fonts/FiraSans-700.woff2") format("woff2"); font-weight: 700; font-display: block; }
+:root { --font: "Fira Sans", system-ui, sans-serif; }
