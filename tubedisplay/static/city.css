@@ -1,0 +1,85 @@
+/* Sydney: dot-matrix, like the platform indicators. */
+
+:root {
+  --bg: #050505;
+  --dim: #c3c3c3;
+  --amber: #ffa52b;
+  --amber-dim: #a8691c;
+  --rule: #1c1c1c;
+  --accent: var(--amber);
+}
+
+.head { height: calc(var(--p) * 36); border-color: #855517; font-size: calc(var(--p) * 26); }
+.strip { height: calc(var(--p) * 27); padding-top: calc(var(--p) * 1); font-size: calc(var(--p) * 15); }
+
+.next {
+  flex: none;
+  height: calc(var(--p) * 117.6);
+  margin: 0 calc(var(--p) * 8);
+  padding: 0 calc(var(--p) * 13.8) 0 calc(var(--p) * 14);
+  border-radius: calc(var(--p) * 7.5);
+  background: var(--line);
+  color: var(--on-line);
+  display: flex;
+}
+.side { flex: none; min-width: calc(var(--p) * 100); padding: calc(var(--p) * 9) calc(var(--p) * 12) 0 0; }
+.label { font-size: calc(var(--p) * 14.55); }
+.number { margin: calc(var(--p) * 10) 0 0; font-size: calc(var(--p) * 75); }
+.info { flex: 1; min-width: 0; padding: calc(var(--p) * 8.7) calc(var(--p) * 10) 0 calc(var(--p) * 12.8); }
+.next .line {
+  display: inline-block;
+  max-width: 100%;
+  height: calc(var(--p) * 17);
+  margin: 0;
+  padding: 0 calc(var(--p) * 6);
+  border-radius: calc(var(--p) * 4);
+  background: var(--on-line);
+  color: var(--line);
+  line-height: calc(var(--p) * 17);
+  font-size: calc(var(--p) * 11);
+}
+.next .dest { margin-top: calc(var(--p) * 5.5); font-size: calc(var(--p) * 25); }
+.next .note, .loc { height: calc(var(--p) * 23.2); margin: 0; padding: 0; line-height: calc(var(--p) * 23.2); }
+.next .note { margin-top: calc(var(--p) * 4); font-size: calc(var(--p) * 13); }
+.loc { margin-top: calc(var(--p) * -0.8); font-size: calc(var(--p) * 12); }
+
+.min { flex: none; white-space: nowrap; }
+.next .min { align-self: flex-end; display: flex; align-items: baseline; margin-bottom: calc(var(--p) * 1.5); }
+.next .min b { font-size: calc(var(--p) * 75); font-weight: 400; }
+.next .min small { position: relative; top: calc(var(--p) * -3); margin-left: calc(var(--p) * 3); font-size: calc(var(--p) * 18.5); }
+.next .min.word { margin-bottom: calc(var(--p) * 8); font-size: calc(var(--p) * 44); }
+
+.list li {
+  height: calc(var(--p) * 36.2);
+  border-top: calc(var(--p) * 0.7) solid var(--rule);
+  display: grid;
+  grid-template-columns: calc(var(--p) * 47) calc(var(--p) * 85) 1fr auto;
+  align-items: center;
+  padding: 0 calc(var(--p) * 14);
+  color: var(--amber);
+}
+.badge {
+  display: grid;
+  place-items: center;
+  width: calc(var(--p) * 36.5);
+  height: calc(var(--p) * 22);
+  border-radius: calc(var(--p) * 4);
+  background: var(--line);
+  color: var(--on-line);
+  font-size: calc(var(--p) * 13);
+}
+.plat { font-size: calc(var(--p) * 14); }
+.to { min-width: 0; padding-right: calc(var(--p) * 10); }
+.to .dest { font-size: calc(var(--p) * 18); }
+.to .note { font-size: calc(var(--p) * 11); color: var(--amber-dim); }
+.list .min { font-size: calc(var(--p) * 24); }
+
+/* The glow is a text-shadow, drawn once into the moving layer. (A CSS filter
+   here would be redrawn on every animation frame, which a Pi 3B feels.) */
+.ticker {
+  height: calc(var(--p) * 30.6);
+  border-top: calc(var(--p) * 1) solid #855517;
+  color: var(--amber);
+  font-size: calc(var(--p) * 16);
+}
+.ticker-track { padding-left: calc(var(--p) * 14); text-shadow: 0 0 calc(var(--p) * 4) rgba(255, 150, 20, 0.6); }
