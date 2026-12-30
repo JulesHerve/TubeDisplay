@@ -1,0 +1,42 @@
+# TubeDisplay configuration (Singapore).
+# The API key does NOT go here: put it in .env (see .env.example).
+
+# Seconds between refreshes. Unset, they suit LTA DataMall's API (60s for live updates and alerts, 5 minutes for crowding, once a day for the timetable).
+# status_interval: 60
+# arrivals_interval: 30
+
+# Default number of departures returned for a station.
+arrivals_limit: 10
+
+# Where the HTTP API listens. 127.0.0.1 keeps it to this computer.
+host: 127.0.0.1
+port: 8000
+
+# Remembers the currently selected station/line across restarts.
+state_file: state.json
+
+# The weather, from open-meteo.com.
+weather: true
+
+# Stations to cycle through. These are placeholders: change them here or, more
+# easily, on the phone page. Each entry needs either:
+#   id:   from GET /api/stations/search?q=...
+#   name: a search term; the first matching station is used
+# Optional:
+#   label: what to call it on the display
+#   lines: only show these lines, e.g. [EWL]
+stations:
+  - name: City Hall
+  - name: Dhoby Ghaut
+  - name: Jurong East
+
+# Buttons (optional, Raspberry Pi only): the touchscreen does everything, but
+# you can add push buttons on the GPIO pins the screen leaves free (see
+# docs/HARDWARE.md). Map an action to the BCM GPIO number it is wired to.
+# Holding a button for button_hold_time seconds does the opposite action.
+# buttons:
+#   page-prev: 5       # pin 29
+#   page-next: 6       # pin 31
+#   station-next: 13   # pin 33 (hold = previous station)
+#   line-next: 19      # pin 35 (hold = previous line)
+# button_hold_time: 1.0

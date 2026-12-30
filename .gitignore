@@ -10,5 +10,7 @@ dist/
 # Secrets and runtime state
 .env
 state.json
+gtfs.sqlite
+gtfs.tmp
 settings.json
 *.json.tmp

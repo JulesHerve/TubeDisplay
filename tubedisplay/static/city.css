@@ -1,0 +1,91 @@
+/* Singapore: like the MRT's platform screens and station signs. */
+
+:root {
+  --bg: #101115;
+  --dim: #c9cad1;
+  --rule: #27272f;
+  --accent: #ffc72c;
+}
+
+.head { height: calc(var(--p) * 48); font-size: calc(var(--p) * 23); font-weight: 700; }
+.station { gap: calc(var(--p) * 8.2); }
+.code {
+  flex: none;
+  height: calc(var(--p) * 21.7);
+  padding: 0 calc(var(--p) * 5.8);
+  border-radius: calc(var(--p) * 4);
+  display: grid;
+  place-items: center;
+  background: var(--line);
+  color: var(--on-line);
+  font-size: calc(var(--p) * 12.5);
+  font-weight: 800;
+}
+.code.off { opacity: 0.25; }
+.local { flex: none; font-size: calc(var(--p) * 14); font-weight: 400; color: var(--dim); }
+
+.strip { height: calc(var(--p) * 27); font-size: calc(var(--p) * 13); font-weight: 600; }
+
+.next {
+  flex: none;
+  height: calc(var(--p) * 106.4);
+  margin: 0 calc(var(--p) * 8);
+  padding: calc(var(--p) * 7.5) calc(var(--p) * 14.3) 0 calc(var(--p) * 14);
+  border-radius: calc(var(--p) * 11);
+  background: var(--line);
+  color: var(--on-line);
+}
+.tag { height: calc(var(--p) * 15); line-height: calc(var(--p) * 15); font-size: calc(var(--p) * 13); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.main { height: calc(var(--p) * 48); margin-top: calc(var(--p) * -13.7); display: flex; align-items: baseline; gap: calc(var(--p) * 12); }
+/* Keeps the baseline in place when a word stands in for the big number. */
+.main::before { content: "\200b"; margin-right: calc(var(--p) * -12); font-size: calc(var(--p) * 66); font-weight: 700; }
+.next .dest { flex: 1; font-size: calc(var(--p) * 38); font-weight: 700; }
+.foot { height: calc(var(--p) * 21); margin-top: calc(var(--p) * 20.2); display: flex; align-items: center; justify-content: space-between; gap: calc(var(--p) * 10); }
+.loc { margin-top: calc(var(--p) * 2.5); font-size: calc(var(--p) * 13); font-weight: 700; }
+.platform {
+  flex: none;
+  height: calc(var(--p) * 21);
+  padding: 0 calc(var(--p) * 8);
+  border-radius: calc(var(--p) * 4.5);
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: var(--line);
+  font-size: calc(var(--p) * 13);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.min { flex: none; display: flex; align-items: baseline; }
+.next .min { gap: calc(var(--p) * 3); position: relative; top: calc(var(--p) * -1); font-weight: 700; }
+.next .min b { font-size: calc(var(--p) * 66); font-weight: 700; }
+.next .min small { font-size: calc(var(--p) * 19.5); }
+.next .min.word { font-size: calc(var(--p) * 44); }
+
+.list li { height: calc(var(--p) * 32); display: flex; align-items: center; gap: calc(var(--p) * 10.5); padding: 0 calc(var(--p) * 14); }
+.list li + li { border-top: calc(var(--p) * 0.7) solid var(--rule); }
+.badge {
+  flex: none;
+  width: calc(var(--p) * 41.5);
+  height: calc(var(--p) * 20);
+  border-radius: calc(var(--p) * 4);
+  display: grid;
+  place-items: center;
+  background: var(--line);
+  color: var(--on-line);
+  font-size: calc(var(--p) * 11);
+  font-weight: 800;
+}
+.list .dest { flex: 1; font-size: calc(var(--p) * 17); font-weight: 600; }
+.list .min { gap: calc(var(--p) * 4.5); }
+.list .min b { font-size: calc(var(--p) * 20); font-weight: 700; }
+.list .min small { font-size: calc(var(--p) * 12); font-weight: 500; color: var(--dim); }
+.list .min.word { font-size: calc(var(--p) * 18); font-weight: 700; }
+
+.ticker { height: calc(var(--p) * 42.4); background: #c8102e; font-size: calc(var(--p) * 15); font-weight: 600; }
+.ticker.calm { background: #1c1e25; color: var(--dim); }
+.ticker-lead { padding: 0 calc(var(--p) * 9) 0 calc(var(--p) * 15.5); }
+.ticker .icon { stroke-width: 1.7; }
+.ticker-window { align-self: stretch; display: flex; align-items: center; }
+.ticker.calm .ticker-track { padding-left: calc(var(--p) * 14); }

@@ -1,0 +1,16 @@
+/* Used by the display and by the sign on the phone page. */
+@font-face {
+  font-family: "Noto Sans";
+  src: url("/static/fonts/NotoSans.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: block;
+}
+/* Only the characters in stations.py: the whole font is several megabytes. If a
+   name is added there, any new characters fall back to the system's font. */
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("/static/fonts/NotoSansSC-stations.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+:root { --font: "Noto Sans", "Noto Sans SC", system-ui, sans-serif; }
