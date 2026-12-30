@@ -1,0 +1,68 @@
+/* Washington: amber dot-matrix, like Metro's platform signs. */
+
+:root {
+  --bg: #050505;
+  --dim: #c3c3c3;
+  --amber: #ffa52b;
+  --amber-dim: #a8691c;
+  --rule: #1c1c1c;
+  --accent: var(--amber);
+}
+
+.head { height: calc(var(--p) * 38.8); border-color: #855517; font-size: calc(var(--p) * 26); }
+.filter .badge { width: calc(var(--p) * 41.5); height: calc(var(--p) * 27); font-size: calc(var(--p) * 17); }
+.strip { height: calc(var(--p) * 28); font-size: calc(var(--p) * 15); }
+
+.columns, .next, .list li {
+  display: grid;
+  grid-template-columns: calc(var(--p) * 47.5) calc(var(--p) * 64) 1fr auto;
+  align-items: center;
+  padding: 0 calc(var(--p) * 14);
+}
+.columns {
+  flex: none;
+  height: calc(var(--p) * 19.4);
+  color: var(--amber-dim);
+  font-size: calc(var(--p) * 13);
+  border-bottom: calc(var(--p) * 0.8) solid #855517;
+}
+.columns span:nth-child(2) { text-align: center; }
+.columns span:nth-child(3), .dest { margin-left: calc(var(--p) * -2.5); }
+
+.badge {
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--p) * 4.5);
+  background: var(--line);
+  color: var(--on-line);
+}
+.cars { color: var(--text); text-align: center; }
+.dest, .min { color: var(--amber); }
+.dest { margin-right: calc(var(--p) * 10); }
+.min { text-align: right; }
+
+.next {
+  flex: none;
+  height: calc(var(--p) * 46.2);
+  background: color-mix(in srgb, var(--line) 30%, var(--bg));
+}
+.next .badge { height: calc(var(--p) * 32.5); font-size: calc(var(--p) * 20); }
+.next .cars { font-size: calc(var(--p) * 24); }
+.next .dest { font-size: calc(var(--p) * 28); }
+.next .min { font-size: calc(var(--p) * 32); }
+
+.list li { height: calc(var(--p) * 38.9); border-top: calc(var(--p) * 0.7) solid var(--rule); }
+.list .badge { width: calc(var(--p) * 41.5); height: calc(var(--p) * 27); font-size: calc(var(--p) * 17); }
+.list .cars { font-size: calc(var(--p) * 20); }
+.list .dest { font-size: calc(var(--p) * 23); }
+.list .min { font-size: calc(var(--p) * 25); }
+
+/* The glow is a text-shadow, drawn once into the moving layer. (A CSS filter
+   here would be redrawn on every animation frame, which a Pi 3B feels.) */
+.ticker {
+  height: calc(var(--p) * 31.8);
+  border-top: calc(var(--p) * 1) solid #855517;
+  color: var(--amber);
+  font-size: calc(var(--p) * 18);
+}
+.ticker-track { padding-left: calc(var(--p) * 14); text-shadow: 0 0 calc(var(--p) * 4) rgba(255, 150, 20, 0.6); }

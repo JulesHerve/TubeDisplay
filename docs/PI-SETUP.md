@@ -80,14 +80,14 @@ Your GitHub repository is private, so the Pi needs a read-only access token to d
    ```bash
    sudo apt install -y git
    cd ~
-   git clone -b @BRANCH@ https://github.com/julesherve/tubedisplay.git TubeDisplay
+   git clone -b washington https://github.com/julesherve/tubedisplay.git TubeDisplay
    ```
    Username: your GitHub username. Password: **paste the token** (not your GitHub password;
    right-click pastes in Command Prompt).
 3. So you don't have to paste it again for updates:
    `git -C ~/TubeDisplay config credential.helper store` (saved on the first `git pull`).
 
-Each city has its own branch: `-b @BRANCH@` is what makes this one show @CITY@. If the Pi
+Each city has its own branch: `-b washington` is what makes this one show Washington. If the Pi
 already has another city's TubeDisplay, see "Switching to another city" below.
 
 ## 6. Add your API key
@@ -99,7 +99,7 @@ PC** (not the SSH window):
 scp C:\Users\Jules\TubeDisplay\.env jules@tubedisplay.local:~/TubeDisplay/.env
 ```
 
-(Or on the Pi: `nano ~/TubeDisplay/.env`, type `@KEY@=your-key`, then Ctrl+O, Enter, Ctrl+X.)
+(Or on the Pi: `nano ~/TubeDisplay/.env`, type `WMATA_API_KEY=your-key`, then Ctrl+O, Enter, Ctrl+X.)
 Never put the key in `config.yaml` or `.env.example`; `.env` is the only file that isn't
 uploaded to GitHub.
 
@@ -186,7 +186,7 @@ new network. If your phone says there's no internet, choose to stay connected.
 
 | Problem | Fix |
 | --- | --- |
-| "Unavailable", with a message about the API key | Check `@KEY@` in `~/TubeDisplay/.env`, then `sudo systemctl restart tubedisplay` |
+| "Unavailable", with a message about the API key | Check `WMATA_API_KEY` in `~/TubeDisplay/.env`, then `sudo systemctl restart tubedisplay` |
 | Screen still white 3 minutes after the install and reboot | Unplug the power for 10 seconds and plug it in again. Check the screen is fully seated on pins 1–26. Then the checks below. |
 | Display shows but stays on "Loading" or "Connection lost" | The backend isn't answering: `sudo systemctl restart tubedisplay` and check its log; check the Pi has internet |
 | Picture flickers, has stripes, or the Pi is unstable | Lower the screen's speed: in `/boot/firmware/config.txt` change `speed=20000000` to `speed=16000000`, then reboot |
