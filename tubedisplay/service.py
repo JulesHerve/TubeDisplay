@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -80,6 +81,14 @@ class Favourite:
     station: Station | None = None
     error: str | None = None
     permanent_error: bool = False
+
+
+def coordinates(text: str) -> Home | None:
+    """From "1.2931, 103.8520", as map apps copy them."""
+    match = re.fullmatch(r"\s*\(?(-?\d{1,2}\.\d+)\s*[,\s]\s*(-?\d{1,3}\.\d+)\)?\s*", text)
+    if not match:
+        return None
+    return Home(address=f"{match[1]}, {match[2]}", lat=float(match[1]), lon=float(match[2]))
 
 
 class DisplayService:
@@ -537,7 +546,7 @@ class DisplayService:
 
     async def set_home(self, address: str) -> None:
         try:
-            home = await self.provider.find_home(address.strip())
+            home = coordinates(address) or await self.provider.find_home(address.strip())
         except ApiNotFound as exc:
             raise ValueError("That address wasn't found") from exc
         self.store.data.home = home
@@ -607,7 +616,7 @@ class DisplayService:
         return SettingsResponse(
             home=self.home.address if self.home else None,
             home_hint=self.provider.home_hint,
-            home_service=self.provider.home_service or self.provider.name,
+            home_service=self.provider.name if self.provider.home_service is None else self.provider.home_service,
             city=self.provider.city,
             operator=self.provider.name,
             stations=stations,
