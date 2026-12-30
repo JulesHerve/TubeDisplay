@@ -99,7 +99,8 @@ def fold(text: str) -> str:
 
 
 def match_names(query: str, stations: list[Station], limit: int = 20) -> list[Station]:
-    """Stations whose name contains every word of the query, best matches first."""
+    """Stations whose name contains every word of the query, best matches first.
+    If none does, those with most of its words: "Gallery Place" is "Gallery Pl"."""
     wanted = fold(query)
     words = wanted.split()
 
@@ -108,6 +109,10 @@ def match_names(query: str, stations: list[Station], limit: int = 20) -> list[St
         return (name != wanted, not name.startswith(wanted), len(name))
 
     found = [s for s in stations if words and all(w in fold(s.name) for w in words)]
+    if not found:
+        shared = {s.id: sum(w in fold(s.name).split() for w in words if len(w) > 3) for s in stations}
+        most = max(shared.values(), default=0)
+        found = [s for s in stations if most and shared[s.id] == most]
     return sorted(found, key=rank)[:limit]
 
 
@@ -137,7 +142,8 @@ class Provider:
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=15.0,
-            headers={"User-Agent": "TubeDisplay/0.1", "Accept": "application/json", **self.auth()},
+            # No User-Agent of our own: PRIM's firewall turns away names it doesn't know.
+            headers={"Accept": "application/json", **self.auth()},
             transport=transport,
         )
         self._offset = timedelta()
@@ -167,6 +173,8 @@ class Provider:
 
     def _check(self, response: httpx.Response) -> None:
         status = response.status_code
+        if status == 403 and "html" in response.headers.get("content-type", ""):
+            raise ApiError(f"{self.name}'s firewall turned the request away. The key may be fine")
         if status in (401, 403):
             raise ApiError(f"{self.name} refused the API key: check {self.key_name} in .env")
         if status == 404:

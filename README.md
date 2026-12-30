@@ -7,7 +7,7 @@ web page shows the next trains, the walk from home, the weather and a ticker of 
 ![The Sydney display at 480×320, with sample data](docs/screenshots/display-480x320.png)
 
 - **Signs like Sydney's**: a big platform number, the line's T number and colour, and where the train runs.
-- **Stopping patterns**: *Stops all stations* or *Limited stops*, worked out from where each train calls.
+- **Stopping patterns**: *Stops all stations* or *Limited stops*, from the journey planner's list of stops.
 - **Next stops**: hold a finger on a train to see where it calls and when.
 - **Phone page**: add stations, set your home address, control the display and change its Wi-Fi
   from your phone, at `http://<the Pi's address>:8000/settings`.
@@ -58,8 +58,8 @@ see its next stops. After 30 seconds the display goes back to the next train. Ke
 | | Source | Limits |
 | --- | --- | --- |
 | Departures, platforms, real-time | Trip Planner departures | T1 to T9, the Metro and intercity trains |
-| Stops all stations, Limited stops, Via | The same, by comparing a train's stops with others on its line | A guess: it can miss a single skipped station. Left out when the API gives no stops |
-| Where the train is | The train's last stop and its real-time | Left out when it can't tell |
+| Stops all stations, Limited stops, Via | Each train's stops in the Trip Planner | Left out when the planner doesn't list that train, for example because another gets there sooner |
+| Where the train is | The same, for the next train on each line | Left out when it can't tell |
 | Disruptions | Trip Planner alerts, now and in the next 7 days | This station's lines only |
 | Lines at a station | Which trains call on a weekday morning | The API has no list |
 | Crowding | How full the next train is | Only trains that report it; hidden otherwise |

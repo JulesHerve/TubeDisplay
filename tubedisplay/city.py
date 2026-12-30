@@ -3,19 +3,19 @@ NSW's Trip Planner APIs."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timedelta
-from itertools import pairwise
 from zoneinfo import ZoneInfo
 
 from .models import Home, Notice, SearchResult, Station, StationLine
 from .provider import (
+    ApiError,
     ApiNotFound,
     Call,
     Provider,
     Train,
     clean_text,
-    distance_metres,
     fold,
     match_names,
     parse_time,
@@ -50,8 +50,16 @@ _CROWDS = {"MANY_SEATS": "Quiet", "FEW_SEATS": "Busy", "STANDING_ONLY": "Very bu
 TRAINS = {1, 2}  # product classes: train, metro
 # Leave out light rail, buses, coaches, ferries and school buses.
 _NO_OTHERS = {"excludedMeans": "checkbox", **{f"exclMOT_{n}": 1 for n in (4, 5, 7, 9, 11)}}
-# Neighbouring stations are closer than this almost everywhere.
-SKIPPED_METRES = 5500
+# "City Circle" trains go round and come back to Central. The journey planner only
+# suggests the short way, so ask for each half: to the far side, and on from there
+# to the last station of the loop, by which way round the train goes.
+LOOP_TOP = "Circular Quay"
+_LOOP_ENDS = {"Museum": "Town Hall", "Town Hall": "Museum"}
+# Trains to look up per refresh, for their stopping patterns and for where they
+# are. The API allows 60,000 requests a day, and 5 a second.
+PATTERNS, LOCATIONS = 3, 4
+# Alerts about one train, or about lifts and toilets at a station.
+_SMALL_ALERTS = {"tripMessage", "stopInfo", "infrastructure"}
 
 
 def line_of(transport: dict) -> StationLine | None:
@@ -83,10 +91,8 @@ def platform_of(location: dict) -> str | None:
 
 
 def place_of(location: dict) -> str:
-    parent = location.get("parent") or {}
-    if parent.get("type") == "stop" and parent.get("disassembledName"):
-        return station_name(parent["disassembledName"])
-    return station_name(location.get("disassembledName") or location.get("name"))
+    # The airport stations' short names are just ", Platform 2".
+    return station_name(location.get("disassembledName")) or station_name(location.get("name"))
 
 
 def times_of(location: dict) -> tuple[datetime | None, datetime | None]:
@@ -96,6 +102,13 @@ def times_of(location: dict) -> tuple[datetime | None, datetime | None]:
         for what in ("arrival", "departure")
     )
     return arrives or leaves, leaves or arrives
+
+
+def severe(info: dict, text: str) -> bool:
+    """No trains on some stretch. Trackwork has a "normal" priority too."""
+    if info.get("priority") == "veryHigh":
+        return True
+    return re.search(r"replace trains|do not run|trains run .*\bonly\b", text, re.IGNORECASE) is not None
 
 
 class City(Provider):
@@ -110,9 +123,10 @@ class City(Provider):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        # Stations seen one after the other → those that some train called at in
-        # between: what tells a limited-stops train from one that stops at them all.
-        self._between: dict[tuple[str, str], set[str]] = {}
+        # Train id → the note on its stopping pattern, or None if unknown.
+        self._patterns: dict[str, str | None] = {}
+        self._ids: dict[str, str | None] = {}  # station name → id
+        self._few = asyncio.Semaphore(2)
 
     def auth(self) -> dict[str, str]:
         return {"Authorization": f"apikey {self.key}"} if self.key else {}
@@ -176,7 +190,6 @@ class City(Provider):
             depArrMacro="dep",
             departureMonitorMacro="true",
             TfNSWDM="true",
-            includeCompleteStopSeq=1,
             **_NO_OTHERS,
             **at,
         )
@@ -184,7 +197,6 @@ class City(Provider):
 
     async def trains(self, station: Station) -> list[Train]:
         trains = []
-        now = self.now()
         for event in await self._board(station.stop_ids[0]):
             transport = event.get("transportation") or {}
             line = line_of(transport)
@@ -201,7 +213,6 @@ class City(Provider):
             if seconds < -30:
                 continue
             destination, _, via = re.sub(r"\s+via\s+", "|", sign, flags=re.IGNORECASE).partition("|")
-            onward = event.get("onwardLocations") or []
             trains.append(
                 Train(
                     id=self._id(event, planned or when),
@@ -209,23 +220,59 @@ class City(Provider):
                     destination=station_name(destination),
                     seconds=max(0.0, seconds),
                     platform=platform_of(here),
-                    location=self._whereabouts(event, now) if live else None,
                     note=f"Via {station_name(via)}" if via else None,
                     live=live is not None,
                     data={
+                        "planned": planned or when,
                         "leaves": when,
-                        "onward": onward,
-                        "route": [here, *onward],
+                        "trip": (transport.get("properties") or {}).get("tripCode"),
+                        "from": (transport.get("origin") or {}).get("id"),
                         "to": (transport.get("destination") or {}).get("id"),
+                        "via": station_name(via),
                         "crowd": (here.get("properties") or {}).get("occupancy"),
                     },
                 )
             )
+        trains.sort(key=lambda t: t.seconds)
+        await self._look_up(station, trains)
+        return trains
+
+    async def _look_up(self, station: Station, trains: list[Train]) -> None:
+        """Where each line's next train is, and the stopping patterns of new ones.
+        The list of departures has neither, so ask the journey planner."""
+        unknown = [t for t in trains[:16] if not t.note and t.line.id != "M1" and t.id not in self._patterns]
+        first = {}
         for train in trains:
-            self._learn(train.data["route"])
+            if train.live and train.seconds < 1800:
+                first.setdefault(train.line.id, train)
+        jobs = [self._find_location(t, station) for t in list(first.values())[:LOCATIONS]]
+        jobs += [self._find_pattern(t, station) for t in unknown[:PATTERNS]]
+        for result in await asyncio.gather(*jobs, return_exceptions=True):
+            # Trains are worth showing without it.
+            if isinstance(result, BaseException) and not isinstance(result, ApiError):
+                raise result
         for train in trains:
-            train.note = train.note or self._pattern(train)
-        return sorted(trains, key=lambda t: t.seconds)
+            pattern = "Stops all stations" if train.line.id == "M1" else self._patterns.get(train.id)
+            train.note = train.note or pattern
+        while len(self._patterns) > 300:
+            del self._patterns[next(iter(self._patterns))]
+
+    async def _find_pattern(self, train: Train, station: Station) -> None:
+        stops = await self._stops_after(train, station)
+        # The stations it runs through are in the list, without a time.
+        skips = any(times_of(stop)[0] is None for stop in stops)
+        self._patterns[train.id] = ("Limited stops" if skips else "Stops all stations") if stops else None
+
+    async def _find_location(self, train: Train, station: Station) -> None:
+        origin = train.data["from"]
+        if not origin or origin == station.id:
+            return
+        now, last = self.now(), None
+        for stop in (await self._journey(train, origin, station.id, train.data["planned"], "arr"))[:-1]:
+            arrives, leaves = times_of(stop)
+            if arrives and arrives <= now:
+                last = f"At {place_of(stop)}" if now <= leaves else f"Left {place_of(stop)}"
+        train.location = last
 
     @staticmethod
     def _id(event: dict, when: datetime) -> str:
@@ -234,73 +281,66 @@ class City(Provider):
         trip = properties.get("RealtimeTripId") or (transport.get("properties") or {}).get("tripCode")
         return f"{trip or transport.get('id')}-{when:%H%M}".replace("/", "-")
 
-    @staticmethod
-    def _whereabouts(event: dict, now: datetime) -> str | None:
-        """"At Redfern", going by its live times."""
-        last = None
-        for stop in event.get("previousLocations") or []:
-            arrives, leaves = times_of(stop)
-            if arrives and arrives <= now:
-                last = f"At {place_of(stop)}" if now <= leaves else f"Left {place_of(stop)}"
-        return last
-
-    # -- stopping patterns: the API has none, so compare trains ----------------
-
-    def _learn(self, route: list[dict]) -> None:
-        names = [place_of(stop) for stop in route]
-        for i, a in enumerate(names):
-            for j in range(i + 2, min(len(names), i + 14)):
-                self._between.setdefault((a, names[j]), set()).update(names[i + 1 : j])
-
-    def _pattern(self, train: Train) -> str | None:
-        if train.line.id == "M1":
-            return "Stops all stations"
-        route = train.data["route"]
-        if len(route) < 2:
-            return None  # the API didn't say where it calls
-        for a, b in pairwise(route):
-            if self._between.get((place_of(a), place_of(b))):
-                return "Limited stops"
-            from_, to = a.get("coord"), b.get("coord")
-            if from_ and to and distance_metres(*from_, *to) > SKIPPED_METRES:
-                return "Limited stops"
-        return "Stops all stations"
-
     async def calls(self, train: Train, station: Station, seconds: float) -> list[Call]:
-        stops = train.data["onward"] or await self._trip(train, station)
         calls = []
-        for stop in stops:
+        for stop in await self._stops_after(train, station):
             arrives, _ = times_of(stop)
             if arrives:
                 after = (arrives - train.data["leaves"]).total_seconds()
                 calls.append(Call(place_of(stop), seconds + after, estimated=not stop.get("arrivalTimeEstimated")))
         return calls
 
-    async def _trip(self, train: Train, station: Station) -> list[dict]:
-        """Its stops from the journey planner, if they didn't come with the train."""
-        if not train.data["to"]:
+    async def _stops_after(self, train: Train, station: Station) -> list[dict]:
+        here, when = station.id, train.data["planned"]
+        if train.destination != "City Circle":
+            # The id is only as far as Central, for trains that change number there.
+            end = await self._id_of(train.destination) if train.data["via"] else None
+            return (await self._journey(train, here, end or train.data["to"], when))[1:]
+        top = await self._id_of(LOOP_TOP)
+        end = await self._id_of(_LOOP_ENDS.get(train.data["via"], LOOP_TOP))
+        if here == top:
+            return (await self._journey(train, top, end, when))[1:]
+        up = await self._journey(train, here, top, when)
+        when = parse_time(up[-1].get("arrivalTimePlanned")) if up else None
+        down = await self._journey(train, top, end, when) if when else []
+        return up[1:] + down[1:]
+
+    async def _id_of(self, name: str) -> str | None:
+        if name not in self._ids:
+            self._ids[name] = next((s.id for s in await self._find(name) if s.name == name), None)
+        return self._ids[name]
+
+    async def _journey(
+        self, train: Train, start: str, end: str | None, when: datetime, macro: str = "dep"
+    ) -> list[dict]:
+        """Every stop of this very train from start to end; none if it isn't found."""
+        if not end or start == end or not train.data["trip"]:
             return []
-        leaves = train.data["leaves"].astimezone(SYDNEY)
-        raw = await self.ask(
-            "/trip",
-            depArrMacro="dep",
-            itdDate=f"{leaves:%Y%m%d}",
-            itdTime=f"{leaves:%H%M}",
-            type_origin="stop",
-            name_origin=station.stop_ids[0],
-            type_destination="stop",
-            name_destination=train.data["to"],
-            calcNumberOfTrips=3,
-            TfNSWTR="true",
-            **_NO_OTHERS,
-        )
+        local = when.astimezone(SYDNEY)
+        async with self._few:
+            raw = await self.ask(
+                "/trip",
+                depArrMacro=macro,
+                itdDate=f"{local:%Y%m%d}",
+                itdTime=f"{local:%H%M}",
+                type_origin="stop",
+                name_origin=start,
+                type_destination="stop",
+                name_destination=end,
+                calcNumberOfTrips=3,
+                TfNSWTR="true",
+                **_NO_OTHERS,
+            )
         for journey in raw.get("journeys") or []:
-            legs = [l for l in journey.get("legs") or [] if line_of(l.get("transportation") or {})]
-            stops = legs[0].get("stopSequence") or [] if len(legs) == 1 else []
-            if stops and line_of(legs[0]["transportation"]) == train.line:
-                _, left = times_of(stops[0])
-                if left and abs((left - train.data["leaves"]).total_seconds()) < 90:
-                    return stops[1:]
+            for leg in (journey.get("legs") or [])[:1]:
+                transport, stops = leg.get("transportation") or {}, leg.get("stopSequence") or []
+                if (transport.get("properties") or {}).get("tripCode") != train.data["trip"] or not stops:
+                    continue
+                here = stops[0].get("departureTimePlanned") if macro == "dep" else stops[-1].get("arrivalTimePlanned")
+                here = parse_time(here)
+                # On the City Circle, a train can pass here twice.
+                if here and abs((here - when).total_seconds()) < 300 and len(journey["legs"]) == 1:
+                    return stops
         return []
 
     async def crowding(self, station: Station, trains: list[Train]) -> str | None:
@@ -317,15 +357,16 @@ class City(Provider):
             affected = (info.get("affected") or {}).get("lines") or []
             lines = {line.id: line for a in affected if (line := line_of(a))}
             text = clean_text(info.get("subtitle") or info.get("urlText"))
-            # The low ones are lifts, car parks and the like.
             if not lines or not text or info.get("priority") in ("low", "veryLow"):
+                continue
+            if info.get("type") in _SMALL_ALERTS:
                 continue
             if period := self._period((info.get("timestamps") or {}).get("validity") or [{}]):
                 found.append(
                     Notice(
                         lines=sorted(lines.values(), key=lambda l: _ORDER.index(l.id)),
                         text=text,
-                        category="severe" if info.get("priority") == "veryHigh" else "minor",
+                        category="severe" if severe(info, text) else "minor",
                         starts=period[0],
                         ends=period[1],
                     )
