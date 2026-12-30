@@ -5,6 +5,10 @@ screen**. A Python
 backend polls the [TfL Unified API](https://api.tfl.gov.uk), and a full-screen web page
 shows the next train with a big countdown, the trains after it, and a scrolling ticker of
 line disruptions. Control it by touch (or optional buttons).
+
+This is **London**. Washington, Boston, Paris, Singapore and Sydney have the same screen and
+set-up, on the branches `washington`, `boston`, `paris`, `singapore` and `sydney`.
+
 See [docs/HARDWARE.md](docs/HARDWARE.md) for what to buy and
 [docs/PI-SETUP.md](docs/PI-SETUP.md) to set it up.
 
@@ -54,11 +58,11 @@ Add these to the `/display` URL, e.g. `/display?kiosk=1`:
 | `poll` | 5 | Seconds between refreshes (the backend still only asks TfL every 30s; this keeps countdowns current) |
 | `kiosk` | off | `1` hides the mouse cursor |
 
-**What's on screen.** The station name and line filter at the top. Under them the walk from
+**What's on screen.** The station name at the top, with the chosen line if there is one. Under them the walk from
 home, how busy the station is and the weather. Then a big card in the line's colour for the next train, the
 trains after it, and the ticker: line problems now, then closures coming up this week on this
 station's lines. Tap the card for the next train, a list row to show that train, the station
-name for the next station, and the line chip to filter by line. **Hold** a train for about half
+name for the next station, and the top right corner to show one line at a time. **Hold** a train for about half
 a second to see its next stops. Keyboard: ← → trains, ↑ ↓ stations, Enter for line.
 Optional GPIO buttons are described in [docs/HARDWARE.md](docs/HARDWARE.md).
 

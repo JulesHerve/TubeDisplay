@@ -51,13 +51,13 @@ function cleanLocation(text) {
 }
 
 const ICONS = {
-  walk: "M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6c-.5-.8-1.4-1.2-2.3-.9L6 8.3V13h2V9.6l1.8-.7Z",
-  crowd: "M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm0 1.5c-3.3 0-6.5 1.700-6.5 4.5v3h13v-3c0-2.8-3.200-4.5-6.5-4.5ZM4.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm15 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 12.5c-2.2.2-4 1.5-4 3.5v2h3.5v-1.5c0-1.5.6-2.900 1.700-4Zm16 0-1.200 0c1.100 1.100 1.700 2.5 1.700 4V18H24v-2c0-2-1.8-3.3-4-3.5Z",
+  walk: "M8.3 2.4a1.5 1.5 0 1 0 .01 0ZM8.3 6.1 6.9 9.4 4.7 10.5M8.3 6.1l1.5 1.7 2.3.5M6.9 9.4l1.8 2v3.1M9.5 11.1l1.8 3.3",
+  crowd: "M7.5 3.6a1.7 1.7 0 1 0 .01 0ZM2.8 5.8a1.3 1.3 0 1 0 .01 0ZM12.2 5.8a1.3 1.3 0 1 0 .01 0ZM3.7 13.5V12a3.8 3.8 0 0 1 7.6 0v1.5Z",
 };
 
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", "0 0 16 16");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
@@ -108,10 +108,8 @@ function render(animate = false) {
   setTheme(arrival?.colour || line?.colour || "#3b3b3b", arrival?.text_colour || line?.text_colour || "#ffffff");
 
   $("station").textContent = selection.station ? selection.station.name : "NO STATION";
-  const filter = $("filter");
-  const multiLine = selection.station && selection.station.lines.length > 1;
-  filter.textContent = selection.line ? selection.line.name : multiLine ? "ALL" : "";
-  filter.classList.toggle("on", Boolean(selection.line));
+  // The chosen line, if there is one. Tapping that corner still changes it.
+  $("filter").replaceChildren(...(selection.line ? [el("span", null, selection.line.name)] : []));
 
   const dest = $("dest");
   const count = $("count");
@@ -211,9 +209,10 @@ function renderTicker() {
   track.style.animation = "none";
   void track.offsetWidth;
   // Move in whole steps of about 2 screen pixels, like the columns of an LED
-  // sign: it looks right, and the browser draws far fewer frames.
+  // sign: it looks right, and the browser draws far fewer frames. The start is
+  // held for a moment, so the beginning can be read.
   const steps = Math.max(1, Math.round(distance / (2 * unitPx() / 4.8)));
-  track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) infinite`;
+  track.style.animation = `scroll ${distance / (unitPx() * TICKER_SPEED)}s steps(${steps}) 2s infinite`;
 }
 
 // ----------------------------------------------------------------- overlay

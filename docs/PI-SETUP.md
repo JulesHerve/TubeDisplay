@@ -80,7 +80,7 @@ Your GitHub repository is private, so the Pi needs a read-only access token to d
    ```bash
    sudo apt install -y git
    cd ~
-   git clone https://github.com/julesherve/tubedisplay.git TubeDisplay
+   git clone -b london https://github.com/julesherve/tubedisplay.git TubeDisplay
    ```
    Username: your GitHub username. Password: **paste the token** (not your GitHub password;
    right-click pastes in Command Prompt).
@@ -133,7 +133,7 @@ not to this screen.
 ## 9. Check the touch
 
 Tap the card for the next train, a row to show that train, the station name for the next
-station, and the line chip to filter by line. After 30 seconds the card goes back to the
+station, and the top right corner to show one line at a time. After 30 seconds the card goes back to the
 next train. **Hold** a train for half a second to see its next stops. The touch is resistive, so press firmly (a fingernail works well).
 
 If taps land in the wrong place, calibrate. Over SSH:
