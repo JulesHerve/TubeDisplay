@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import census
@@ -35,9 +35,12 @@ CORE = {"place-pktrm", "place-dwnxg", "place-gover", "place-state"}
 
 _SEVERE = {"SUSPENSION", "SHUTTLE", "NO_SERVICE", "STATION_CLOSURE", "STOP_CLOSURE", "DETOUR", "CANCELLATION"}
 # Not about the trains.
+# Closures that have gone on for longer than this are no longer news.
+OLD = timedelta(days=21)
 _IGNORED = {
     "ACCESS_ISSUE", "AMBER_ALERT", "BIKE_ISSUE", "ELEVATOR_CLOSURE", "ESCALATOR_CLOSURE",
-    "FACILITY_ISSUE", "PARKING_CLOSURE", "PARKING_ISSUE", "POLICY_CHANGE", "STOP_SHOVELING",
+    "FACILITY_ISSUE", "NOTICE", "PARKING_CLOSURE", "PARKING_ISSUE", "POLICY_CHANGE", "STATION_ISSUE",
+    "STOP_SHOVELING",
 }  # fmt: skip
 
 _FULLNESS = {
@@ -182,16 +185,18 @@ class City(Provider):
                     seconds=max(0.0, leaving if boarding else seconds),
                     word="BRD" if boarding else None,
                     direction=self.heading(station.id, line.id, a.get("direction_id")),
-                    location=None if boarding else self._location(status, self._platforms.get(at or "")),
+                    location=None if boarding else self._location(status, self._platforms.get(at or ""), station, comes),
                     data={"trip": related(p, "trip"), "sequence": a.get("stop_sequence"), "full": fullness(vehicle)},
                 )
             )
         return sorted(trains, key=lambda t: t.seconds)
 
-    @staticmethod
-    def _location(status: str | None, place: str | None) -> str | None:
+    def _location(self, status: str | None, place: str | None, station: Station, comes: datetime) -> str | None:
         if not place:
             return None
+        if place == station.name:
+            # Nearly here; or here on an earlier trip, which says nothing about this one.
+            return "Arriving" if self.until(comes) <= 90 else None
         return {"STOPPED_AT": "At", "INCOMING_AT": "Arriving at", "IN_TRANSIT_TO": "On the way to"}.get(
             status or "", "Near"
         ) + f" {place}"
@@ -238,10 +243,12 @@ class City(Provider):
             text = clean_text(a.get("header"))
             routes = {e.get("route") for e in a.get("informed_entity") or []}
             lines = [line for id, line in LINES.items() if id in routes]
-            if not text or not lines or a.get("effect") in _IGNORED:
+            if not text or not lines or a.get("effect") in _IGNORED or (a.get("severity") or 10) < 3:
                 continue
             period = self._period(a.get("active_period") or [])
             if period is None:
+                continue
+            if period[0] and self.now() - period[0] > OLD:
                 continue
             severe = a.get("effect") in _SEVERE
             found.append(

@@ -256,7 +256,8 @@ async function search() {
 function renderHome() {
   if (document.activeElement !== $("address")) $("address").value = settings.home || "";
   $("home-hint").textContent = settings.home_hint;
-  $("home-service").textContent = settings.home_service;
+  $("home-service").textContent = settings.home_service
+    ? `${settings.home_service} gets an address once, to find it on the map.` : "";
   $("home-remove").hidden = !settings.home;
   $("walks").replaceChildren(...(settings.home ? settings.stations : []).map((s) =>
     el("li", {}, el("div", { className: "row" },

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 import httpx
 
 from .models import Home
 
 NAME = "The US Census Bureau"
-HINT = "Street address, city and state"
+HINT = "Street address, city, state and ZIP code"
 
 
 async def find_address(text: str, transport: httpx.AsyncBaseTransport | None = None) -> Home:
@@ -23,8 +25,13 @@ async def find_address(text: str, transport: httpx.AsyncBaseTransport | None = N
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         raise ValueError("The address finder didn't answer. Try again in a minute.") from exc
     if not matches:
-        raise ValueError("That address wasn't found. Try it like: 24 Beacon St, Boston, MA")
+        raise ValueError("That address wasn't found. Try it like: 700 Boylston St, Boston, MA 02116")
     best = matches[0]
+    # It ignores a wrong ZIP code, and big cities have several streets of a name.
+    if typed := re.search(r"\b\d{5}$", text.strip()):
+        best = next((m for m in matches if typed[0] in str(m.get("matchedAddress"))), None)
+        if best is None:
+            raise ValueError("Not found in that ZIP code. Try your coordinates, copied from a map app")
     return Home(
         address=best.get("matchedAddress") or text,
         lat=float(best["coordinates"]["y"]),

@@ -44,9 +44,9 @@ def trip(id, headsign):
     return {"id": id, "type": "trip", "attributes": {"headsign": headsign}, "relationships": {}}
 
 
-def alert(effect, route, header, *periods):
+def alert(effect, route, header, *periods, severity=5):
     return {"id": header, "type": "alert", "attributes": {
-        "effect": effect, "header": header, "informed_entity": [{"route": route, "route_type": 1}],
+        "effect": effect, "severity": severity, "header": header, "informed_entity": [{"route": route, "route_type": 1}],
         "active_period": [{"start": a, "end": b} for a, b in periods]}}  # fmt: skip
 
 
@@ -90,6 +90,8 @@ async def city():
                 alert("ELEVATOR_CLOSURE", "Red", "Elevator out", (soon(-600), None)),
                 alert("DELAY", "Red", "Red Line: over", (soon(-600), soon(-60))),
                 alert("DELAY", "39", "Bus 39", (soon(-600), None)),
+                alert("STATION_CLOSURE", "Red", "Closed since the summer", (soon(-9000000), None)),
+                alert("SERVICE_CHANGE", "Red", "A trifle", (soon(-600), None), severity=1),
             ]})  # fmt: skip
         return httpx.Response(404)
 
@@ -128,6 +130,13 @@ async def test_inbound_and_outbound(city):
     assert city.heading("place-jfk", "Red", 0) == "Outbound"
     assert city.heading("place-alfcl", "Red", 0) == "Inbound"
     assert city.heading("place-river", "Green-D", 0) == "Outbound"
+
+
+async def test_a_train_is_never_far_away_at_this_very_station(city):
+    station = await city.station("place-pktrm")
+    comes = city.now() + timedelta(minutes=7)
+    assert city._location("STOPPED_AT", "Park Street", station, comes) is None
+    assert city._location("INCOMING_AT", "Park Street", station, city.now()) == "Arriving"
 
 
 async def test_next_stops(city):
